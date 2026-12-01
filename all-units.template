@@ -1,0 +1,27 @@
+# Общие эффекты для всех юнитов мода
+[effect_boomSmall]
+image: ROOT:effects/boom_small.png
+total_frames: 8
+animateFrameStart: 0
+animateFrameEnd: 7
+animateFrameSpeed: 0.4
+life: 20
+fadeOut: false
+
+[effect_boomBig]
+image: ROOT:effects/boom_big.png
+total_frames: 10
+animateFrameStart: 0
+animateFrameEnd: 9
+animateFrameSpeed: 0.3
+life: 33
+fadeOut: false
+
+[effect_spark]
+image: ROOT:effects/spark.png
+total_frames: 4
+animateFrameStart: 0
+animateFrameEnd: 3
+animateFrameSpeed: 0.5
+life: 8
+fadeOut: false
