@@ -1,0 +1,11 @@
+#!/bin/sh
+# Обёртка для LWJGL2 под Xvfb: Xvfb отдаёт частоту 0.00, из-за чего LWJGL не видит режимов
+case "$1" in
+  -q|"") cat <<'OUT'
+Screen 0: minimum 1 x 1, current 1280 x 720, maximum 1280 x 720
+screen connected primary 1280x720+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+   1280x720      60.00*+
+OUT
+  ;;
+  *) exit 0 ;;
+esac
