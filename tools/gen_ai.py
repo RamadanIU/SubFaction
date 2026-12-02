@@ -489,9 +489,9 @@ def division_unit(unit, p, role):
                      move_to("sfContact", kind="attackMove", rng=cr, max_time=30)))
     if role == "patrol":
         # (радиус в условиях движок ограничивает 1000; без радиуса — вся карта)
-        pool_far = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', greaterThan=0)"
-        at_pool = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=350, greaterThan=0)"
-        no_pool = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', lessThan=1)"
+        pool_far = "numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=0, allTeams=true)"
+        at_pool = "numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=350, greaterThan=0, allTeams=true)"
+        no_pool = "numberOfUnitsInTeam(withTag='sfPoolFree', lessThan=1, allTeams=true)"
         s.append(section("p1_weak", "Слабая цель (экономика врага) в 1000 -> уничтожить",
                          f"{idle} and {near('sfContactWeak', 1000)} and numberOfUnitsInTeam(withTag='{rt}', withinRange=300, greaterThan=2)",
                          move_to("sfContactWeak", kind="attackMove", rng=1000, max_time=60)))
@@ -499,8 +499,8 @@ def division_unit(unit, p, role):
         at_point = near("sfPoint", 400)
         calm_route = f"{idle} and {none_near('sfContactWeak', 1000)}"
         s.append(section("p2_pool", "К ближайшему свободному месторождению: расчистить путь инженерам",
-                         f"{calm_route} and {pool_far} and numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=350, lessThan=1) and {none_near('sfPoint', 400)}",
-                         move_to("sfPoolFree", kind="attackMove", max_time=50, team="neutral")))
+                         f"{calm_route} and {pool_far} and numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=350, lessThan=1, allTeams=true) and {none_near('sfPoint', 400)}",
+                         move_to("sfPoolAccess", kind="attackMove", max_time=50, team="any", reach=True)))
         s.append(section("p3_point", "С месторождения -> к строящейся точке экспансии (прикрыть инженеров, поставить пост)",
                          f"{calm_route} and ({at_pool} or {no_pool}) and {exists('sfPoint')} and {none_near('sfPoint', 400)}",
                          move_to("sfPoint", kind="attackMove", max_time=60)))
@@ -694,11 +694,11 @@ def ferry():
     empty = "self.transportingCount(lessThan=1)"
     unloading = "self.isTransportUnloading()"
     timer = "self.customTimer(laterThanSeconds={})".format
-    pool_free = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', greaterThan=0)"
+    pool_free = "numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=0, allTeams=true)"
     # только СВОБОДНОЕ месторождение: над своими экстракторами (sfPoolBusy) у штаба не высаживаем;
     # цель по пути стала занятой/опасной -> f5 перенацелит на другое свободное
-    at_pool = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=110, greaterThan=0)"
-    to_pool = (move_to("sfPoolFree", team="neutral", reach=False, max_time=120)
+    at_pool = "numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=110, greaterThan=0, allTeams=true)"
+    to_pool = (move_to("sfPoolFree", team="any", reach=False, max_time=120)
                + ["addWaypoint_triggerActionIfFailed: f_abort"])
     # отбой — к штабу (там ремонт и ждут инженеры); штаба нет -> f10b к любой своей базе
     abort = ["addResources: setFlag=5, unsetFlag=2", "resetCustomTimer: true"] + move_to("sfHQ", reach=False, clear=True)
@@ -719,7 +719,7 @@ def ferry():
                      f"self.hasFlag(id=2) and {loaded} and not {unloading} and {at_pool} and numberOfUnitsInEnemyTeam(withinRange=300, lessThan=1) and not self.isOverLiquid()",
                      ["clearAllWaypoints: true", "startUnloadingTransport: true", "resetCustomTimer: true"]))
     s.append(section("f5_route", "Рейс с грузом, маршрута нет, а свободного месторождения под нами нет -> к ближайшему свободному (нет такого -> отбой)",
-                     f"self.hasFlag(id=2) and {loaded} and not self.hasActiveWaypoint() and not {unloading} and numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=110, lessThan=1)",
+                     f"self.hasFlag(id=2) and {loaded} and not self.hasActiveWaypoint() and not {unloading} and numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=110, lessThan=1, allTeams=true)",
                      to_pool))
     s.append(section("f6_hold_end", f"Высадили: висим над точкой с охраной, пока не встанут 2 турели (до {CFG['ferry_hold']} с) -> домой",
                      f"self.hasFlag(id=2) and {empty} and not {unloading} and ({timer(CFG['ferry_hold'])} or numberOfUnitsInTeam(withTag='sfTurret', withinRange=400, greaterThan=1) or self.hp(lessThan=125))",
@@ -728,7 +728,7 @@ def ferry():
                      f"not self.hasFlag(id=2) and not self.hasFlag(id=5) and {loaded} and not {unloading} and self.hp(greaterThan=200) and {pool_free} and (self.transportingCount(greaterThan=1) and {timer(10)} or {timer(CFG['ferry_wait'])}) and ({escort_ok} or {timer(CFG['ferry_escort_wait'])})",
                      ["addResources: setFlag=2", "resetCustomTimer: true"] + to_pool))
     s.append(section("f8_unload_home", "Свободных месторождений не осталось, а инженеры на борту -> высадить у своей базы",
-                     f"not self.hasFlag(id=2) and {loaded} and not {unloading} and {near('sfBase', 250)} and numberOfUnitsInNeutralTeam(withTag='sfPoolFree', lessThan=1)",
+                     f"not self.hasFlag(id=2) and {loaded} and not {unloading} and {near('sfBase', 250)} and numberOfUnitsInTeam(withTag='sfPoolFree', lessThan=1, allTeams=true)",
                      ["clearAllWaypoints: true", "startUnloadingTransport: true"]))
     s.append(section("f9_abort_end", "Отбой: у базы переждали 60 с (ремонт, охрана) -> снова можно вылетать",
                      f"self.hasFlag(id=5) and ({empty} or {near('sfBase', 250)} and {timer(60)})",
@@ -820,7 +820,8 @@ def hq():
     def cnt_all(tag, op, n, r=None):
         rng = f", withinRange={r}" if r else ""
         return f"numberOfUnitsInTeam(withTag='{tag}'{rng}, {op}={n}, incompleteBuildings=true)"
-    pools_free = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', greaterThan=0)"
+    # allTeams=true вместо numberOfUnitsInNeutralTeam: запросы по нейтральной команде в 1.15p11 ненадёжны
+    pools_free = "numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=0, allTeams=true)"
     s.append(section("e1_builder", "Инженеры №1-2 сразу: быстрее встают заводы и турели",
                      f"{count('sfBuilder','lessThan',3)} and {credits(260)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
