@@ -4,7 +4,7 @@
 Запускает игру на виртуальном дисплее (Xvfb), проходит меню кликами (xdotool),
 стартует скирмиш против встроенного ИИ, заказывает в штабе «Командира отряда»
 и дальше НЕ вмешивается: игрок стоит, воюет только суб-фракция. Матч ускоряется
-до максимума. Итог берётся из лога игры (строки "... has been wiped out");
+до максимума. Итог берётся из лога игры (строки "... was defeated" / "... has been wiped out");
 ход матча — по скриншотам раз в --shot-every секунд (папка $RW_HOME/runs/...).
 debugMessage/showMessageToAllPlayers в 1.15p11 в лог не попадают, поэтому
 телеметрии из мода нет.
@@ -267,7 +267,7 @@ def match(a):
         time.sleep(5)
         el = time.time() - t_start
         txt = read(logpath)[log_offset:]
-        wiped = re.findall(r"([^:\n]+?) has been wiped out", txt)
+        wiped = re.findall(r"([^:\n]+?) (?:has been wiped out|was defeated)", txt)
         if el // a.shot_every >= n:
             shot(os.path.join(out, f"s{n:03d}.png"))
             n += 1
@@ -283,8 +283,8 @@ def match(a):
     txt = read(logpath)[log_offset:]
     tele = []
     result["wall_seconds"] = round(time.time() - t_start)
-    result["wiped"] = re.findall(r"([^:\n]+?) has been wiped out", txt)
-    gm = re.findall(r"(\d\d:\d\d:\d\d)\.\d+: [^\n]*has been wiped out", txt)
+    result["wiped"] = re.findall(r"([^:\n]+?) (?:has been wiped out|was defeated)", txt)
+    gm = re.findall(r"(\d\d:\d\d:\d\d)\.\d+: [^\n]*(?:has been wiped out|was defeated)", txt)
     result["end_clock"] = gm[-1] if gm else None
     result["mod"] = st
     # Юниты суб-фракции у ПРОТИВНИКА: игра пишет в лог перекраску текстур чужих команд
