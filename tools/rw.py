@@ -162,39 +162,46 @@ def mod_status(logtxt):
     return {"loaded": bool(m), "units": int(m.group(1)) if m else 0, "errors": errs}
 
 
+def _green_mask(img):
+    """Пиксели цвета своей команды (зелёный): не зависят от фона карты."""
+    px = img.convert("RGB").load()
+    w, h = img.size
+    return [[1 if (px[x, y][1] > 140 and px[x, y][0] < 110 and px[x, y][2] < 110) else 0
+             for x in range(w)] for y in range(h)]
+
+
 def find_template(screen_png, tmpl_png, region=(140, 0, 890, 720)):
-    """Ищет шаблон на скриншоте (сумма модулей разностей на сетке, затем уточнение)."""
+    """Ищет штаб по маске зелёного цвета команды (фон — бетон, песок, трава — не важен).
+    Возвращает центр и ошибку: долю несовпавших пикселей маски, в процентах."""
     from PIL import Image
-    scr = Image.open(screen_png).convert("L")
-    tpl = Image.open(tmpl_png).convert("L")
+    scr = Image.open(screen_png)
+    tpl = Image.open(tmpl_png)
     tw, th = tpl.size
-    sp, tp = scr.load(), tpl.load()
-    pts = [(x, y) for y in range(0, th, 3) for x in range(0, tw, 3)]
-    tv = [tp[x, y] for x, y in pts]
-    best = (1e18, None)
+    sm = _green_mask(scr)
+    tm = _green_mask(tpl)
+    ones = [(x, y) for y in range(th) for x in range(tw) if tm[y][x]]
+    zeros = [(x, y) for y in range(0, th, 2) for x in range(0, tw, 2) if not tm[y][x]]
+    n = len(ones) + len(zeros)
     x0, y0, x1, y1 = region
-
-    def score(ox, oy, limit):
-        s = 0
-        for (x, y), v in zip(pts, tv):
-            s += abs(sp[ox + x, oy + y] - v)
-            if s >= limit:
-                break
-        return s
-
-    for oy in range(y0, y1 - th, 4):
-        for ox in range(x0, x1 - tw, 4):
-            s = score(ox, oy, best[0])
-            if s < best[0]:
-                best = (s, (ox, oy))
+    best = (1e9, (x0, y0))
+    for oy in range(y0, y1 - th):
+        row_hits = sm[oy:oy + th]
+        for ox in range(x0, x1 - tw, 2):
+            if not any(row[ox + x] for row in row_hits[::6] for x in range(0, tw, 6)):
+                continue
+            e = 0
+            for x, y in ones:
+                if not sm[oy + y][ox + x]:
+                    e += 1
+            if e >= best[0]:
+                continue
+            for x, y in zeros:
+                if sm[oy + y][ox + x]:
+                    e += 1
+            if e < best[0]:
+                best = (e, (ox, oy))
     bx, by = best[1]
-    for oy in range(max(y0, by - 4), min(y1 - th, by + 5)):
-        for ox in range(max(x0, bx - 4), min(x1 - tw, bx + 5)):
-            s = score(ox, oy, best[0])
-            if s < best[0]:
-                best = (s, (ox, oy))
-    (bx, by) = best[1]
-    return (bx + tw // 2, by + th // 2), best[0] / len(pts)
+    return (bx + tw // 2, by + th // 2), 100.0 * best[0] / n
 
 
 TELE_RE = re.compile(r"SFT\s+(.*)")
@@ -243,7 +250,7 @@ def match(a):
     # Заказ командира (на обычной скорости), затем ускорение
     (cx, cy), err = find_template(os.path.join(out, "01_start.png"),
                                   os.path.join(REPO, "tools", "cc_template.png"))
-    if err > 15:
+    if err > 35:
         kill_game()
         raise SystemExit(f"Штаб на экране не найден (ошибка шаблона {err:.1f}), см. {out}/01_start.png")
     click((cx, cy)); time.sleep(0.8)

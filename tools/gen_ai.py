@@ -471,9 +471,9 @@ def hq():
                      f"{site_air} and {count('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(6000)} and {army_n(25)}",
                      ["spawnUnits: sf_site_air(offsetX=-150, offsetY=-150, offsetRandomX=80, offsetRandomY=80)"]))
     # Оборона штаба: турели — сила обороны, к которой отходит армия
-    s.append(section("d1_turret", "Турели у штаба: 2 сразу (лучший ответ на ранний раш), 3-я при запасе",
-                     f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=3) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({count('sfTurret','lessThan',2)} or {credits(1200)}) and {credits(250)}",
-                     ["spawnUnits: sf_site_turret(offsetY=-85, offsetRandomX=90)"]))
+    s.append(section("d1_turret", "Турели у штаба: 3 сразу (лучший ответ на ранний раш — 200 кр. за 600 HP и ПВО)",
+                     f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=3) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and {credits(250)}",
+                     ["spawnUnits: sf_site_turret(offsetY=-85, offsetRandomX=110, offsetRandomY=30)"]))
     s.append(section("d2_turret", "Враг у штаба или его авиация -> до 4 турелей",
                      f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=4) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({near('sfAlarm', 700)} or {exists('sfAirWarn')} or {near('sfContact', 700)}) and {credits(350)}",
                      ["spawnUnits: sf_site_turret(offsetX=-90, offsetRandomY=90)"]))
