@@ -22,7 +22,7 @@ UNITS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ============================== НАСТРОЙКИ ==============================
 CFG = {
     "sight": 260,             # радиус обзора юнитов в пикселях (14 клеток)
-    "army_cap": 70,           # лимит армии суб-фракции
+    "army_cap": 120,          # лимит армии суб-фракции
     "wave": 14,               # сила группы на точке сбора для удара по слабой цели
     "wave_big": 20,          # ... для удара по базе / сильной группе врага
     "fallback_ratio": 1.25,   # отход, если сила врага рядом > своей * ratio + 1
@@ -441,6 +441,9 @@ def hq():
     s.append(section("e3_builder", "Инженер №4: при 5+ экстракторах или большом запасе",
                      f"{count('sfBuilder','lessThan',5)} and ({count('sfExtractor','greaterThan',4)} or {credits(2500)}) and {credits(500)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
+    s.append(section("e4_builder", "Инженеры №5-6: огромный запас -> строить заводы быстрее",
+                     f"{count('sfBuilder','lessThan',7)} and {credits(8000)}",
+                     ["addResources: credits=-250", "produceUnits: sf_builder"]))
     # Заводы: пропускная способность производства = скорость траты денег
     land = "sfLandFactory"
     site_land = "numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1)"
@@ -451,14 +454,21 @@ def hq():
     s.append(section("p2_land", "Танковый завод №2 — сразу, как достроен первый",
                      f"{site_land} and {count(land,'lessThan',2)} and {count(land,'greaterThan',0)} and {credits(900)}",
                      ["spawnUnits: sf_site_land(offsetX=-130, offsetRandomX=40, offsetRandomY=90)"]))
-    s.append(section("p3_air", "Авиазавод — при 4 экстракторах или запасе",
-                     f"{site_air} and {count('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} or {credits(2000)}) and {credits(750)}",
+    army_n = "numberOfUnitsInTeam(withTag='sfArmy', greaterThan={})".format
+    s.append(section("p3_air", "Авиазавод — при 4 экстракторах и армии 10+ (или запасе 3500)",
+                     f"{site_air} and {count('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} and {army_n(9)} or {credits(3500)}) and {credits(750)}",
                      ["spawnUnits: sf_site_air(offsetX=140, offsetRandomX=60, offsetRandomY=120)"]))
-    s.append(section("p4_land", "Танковые заводы №3-5 — деньги копятся, значит не хватает производства",
-                     f"{site_land} and {count(land,'greaterThan',1)} and ({count(land,'lessThan',3)} and {credits(2400)} or {count(land,'lessThan',4)} and {credits(4000)} or {count(land,'lessThan',5)} and {credits(6000)})",
+    s.append(section("p4_land", "Танковые заводы №3-5 — только когда армия уже есть (сначала юниты, потом заводы)",
+                     f"{site_land} and {count(land,'greaterThan',1)} and ({count(land,'lessThan',3)} and {credits(3000)} and {army_n(11)} or {count(land,'lessThan',4)} and {credits(5000)} and {army_n(19)} or {count(land,'lessThan',5)} and {credits(7000)} and {army_n(29)})",
                      ["spawnUnits: sf_site_land(offsetY=-150, offsetRandomX=170, offsetRandomY=60)"]))
+    s.append(section("p6_land", "Огромный запас (10000+) -> до 8 танковых заводов: деньги должны стать армией",
+                     f"{site_land} and {count(land,'greaterThan',4)} and {count(land,'lessThan',8)} and {credits(10000)}",
+                     ["spawnUnits: sf_site_land(offsetX=-220, offsetY=-60, offsetRandomX=200, offsetRandomY=220)"]))
+    s.append(section("p7_air", "Огромный запас (15000+) -> до 3 авиазаводов",
+                     f"{site_air} and {count('sfAirFactory','greaterThan',1)} and {count('sfAirFactory','lessThan',3)} and {credits(15000)}",
+                     ["spawnUnits: sf_site_air(offsetX=230, offsetY=120, offsetRandomX=150, offsetRandomY=200)"]))
     s.append(section("p5_air", "Авиазавод №2 — при очень большом запасе",
-                     f"{site_air} and {count('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(5000)}",
+                     f"{site_air} and {count('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(6000)} and {army_n(25)}",
                      ["spawnUnits: sf_site_air(offsetX=-150, offsetY=-150, offsetRandomX=80, offsetRandomY=80)"]))
     # Оборона штаба: турели — сила обороны, к которой отходит армия
     s.append(section("d1_turret", "Турели у штаба: 2 сразу (лучший ответ на ранний раш), 3-я при запасе",
