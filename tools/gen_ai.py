@@ -49,12 +49,20 @@ CFG = {
     "ferry_escort_wait": 60,  # ждать сбора охраны не дольше (потом летит один)
     "ferry_flight": 150,      # рейс дольше -> отбой
     "ferry_hold": 90,         # висеть над высадкой (с охраной), пока не встанут турели
+    # флот и высадки (см. «ФЛОТ»)
+    "naval_cap": 16,          # кораблей (sfNaval) не больше
+    "sea_cap": 10,            # вместимость десантного корабля
+    "sea_full": 8,            # столько на борту -> отплытие сразу
+    "sea_wait": 45,           # ... или 3+ на борту и ждали столько секунд
+    "sea_wait_max": 90,       # ... или хоть кто-то на борту и ждали столько
+    "sea_flight": 200,        # рейс дольше -> отбой
+    "patrol_home": 150,       # патруль флота дальше 1000 от верфи дольше стольких секунд -> домой
 }
 
 # Сила юнитов для оценки соотношения сил (лёгкий танк = 1)
 # (ПВО по земле не стреляет, но принимает огонь на себя — небольшой вес)
 POWER = [("sfLight", 1.0), ("sfHeavy", 2.6), ("sfInfantry", 0.35), ("sfHeli", 1.4),
-         ("sfJetAll", 1.2), ("sfTurret", 2.0), ("sfFrigate", 3.0), ("sfBoat", 0.9), ("sfAA", 0.4)]
+         ("sfJetAll", 1.2), ("sfTurret", 2.0), ("sfFrigate", 3.0), ("sfBoat", 0.9), ("sfAA", 0.4), ("sfSub", 1.6)]
 GROUND_KINDS = ["sfLight", "sfHeavy", "sfInfantry", "sfAA", "sfTurret", "sfHeli"]
 AIR_KINDS = ["sfHeli", "sfJetAll"]
 
@@ -154,10 +162,10 @@ def repair_blocks(max_hp, heal, repair_tag="sfRepair", reach=True):
                      f"self.hasFlag(id=3) and self.hp(greaterThan={hp_done})",
                      ["addResources: unsetFlag=3"]))
     s.append(section("r3_go", f"HP < {int(CFG['repair_hp']*100)}% -> на ремонт (один раз, без дёрганья маршрута)",
-                     f"not self.hasFlag(id=3) and self.hp(lessThan={hp_go}) and {exists(repair_tag)} and {none_near(repair_tag, 200)}",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=5) and self.hp(lessThan={hp_go}) and {exists(repair_tag)} and {none_near(repair_tag, 200)}",
                      ["addResources: setFlag=3, unsetFlag=4, unsetFlag=7"] + move_to(repair_tag, reach=reach, clear=True)))
     s.append(section("r4_resume", "Едем на ремонт, но маршрут потерян -> восстановить",
-                     f"self.hasFlag(id=3) and not self.hasActiveWaypoint() and {none_near(repair_tag, 200)} and {exists(repair_tag)}",
+                     f"self.hasFlag(id=3) and not self.hasFlag(id=5) and not self.hasActiveWaypoint() and {none_near(repair_tag, 200)} and {exists(repair_tag)}",
                      move_to(repair_tag, reach=reach)))
     return s
 
@@ -171,7 +179,7 @@ def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfBase", r
     # Ответный огонь: в нас стреляют, а мы ни в кого -> бьём обидчика, если он в досягаемости
     r = "self.lastDamagedBy()"
     s.append(section("m1_counter", "Ответный огонь по обидчику (если он в радиусе стрельбы и нам по зубам)",
-                     f"self.hasTakenDamage(withinSeconds=1) and not self.isAttacking() and not self.hasFlag(id=3) and (numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) or {near('sfBase', 500)}) and {r} != null and distanceBetween(self, {r}) < {rng + 30}" + can_hit.format(r=r),
+                     f"self.hasTakenDamage(withinSeconds=1) and not self.isAttacking() and not self.hasFlag(id=3) and not self.hasFlag(id=5) and (numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) or {near('sfBase', 500)}) and {r} != null and distanceBetween(self, {r}) < {rng + 30}" + can_hit.format(r=r),
                      attack_ref(r)))
     # Фокус: текущая цель ещё крепкая, а рядом враг почти добит -> добиваем
     r = enemy_ref(rng)
@@ -292,7 +300,8 @@ GROUND = {
 }
 ROLE_TAGS_ALL = {"sfReserve"} | {t + k for t in ROLE_TAG.values() for k in ("", "Light", "Heavy", "Inf", "AA")}
 DIV_POWER = {"Heavy": 2.6, "Light": 1.0, "Inf": 0.35, "AA": 0.4}
-FREE = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
+FREE = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=5)"
+ABOARD_NOT = "not self.hasFlag(id=5)"   # флаг 5 — «на борту транспорта» (события enteredTransport/leftTransport)
 
 
 def role_power(rt, r):
@@ -316,6 +325,19 @@ def ground_common(p):
     return s
 
 
+def transport_events(landed_flag):
+    """Десант: флаг 5 «на борту» (все действия с маршрутами молчат). После высадки маршруты
+    сброшены; landed_flag=True — ставим флаг 9 «только что высадились» (резерв решит, кем стать)."""
+    out = "addResources: unsetFlag=5, unsetFlag=8, setFlag=9" if landed_flag else "addResources: unsetFlag=5, unsetFlag=8"
+    return ["# Сели в транспорт (десантный корабль / вертолёт) -> «на борту»\n[hiddenAction_e_in]\n"
+            "autoTriggerOnEvent: enteredTransport\naddResources: setFlag=5, unsetFlag=3, unsetFlag=4, unsetFlag=7\nresetCustomTimer: true\n",
+            "# Высадились -> снова на земле: маршруты, взятые на борту, сбросить\n[hiddenAction_e_out]\n"
+            f"autoTriggerOnEvent: leftTransport\n{out}\nclearAllWaypoints: true\n",
+            section("e_stuck", "Страховка: «на борту» дольше 5 мин (событие высадки потерялось) -> снять флаг 5",
+                    "self.hasFlag(id=5) and self.customTimer(laterThanSeconds=300)",
+                    ["addResources: unsetFlag=5"])]
+
+
 def explore_blocks(cond):
     """Поиск: общая точка разведки sf_explore (случайная, до ~1000 от группы: движок не
     считает юниты в радиусе > 1000), одна на дивизию."""
@@ -331,7 +353,20 @@ def reserve_unit(unit, p):
     """Базовый тип = РЕЗЕРВ: сборный пункт, оборона дома, формирование дивизий."""
     k = p["kind"]
     aa = k == "AA"
-    s = ground_common(p)
+    s = ground_common(p) + transport_events(landed_flag=True)
+    # --- десант (десантный корабль sf_seatransport, ИИ — seatransport()) ---
+    s.append(section("l0_board", "Десантный корабль у сборного пункта зовёт на борт (метка sf_board_call) -> садимся",
+                     f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {ABOARD_NOT} and {near('sfBoardCall', 350)} and numberOfUnitsInEnemyTeam(withinRange=400, lessThan=1)",
+                     ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfSeaTransport",
+                      "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 450",
+                      "addWaypoint_target_mapMustBeReachable: false", "addWaypoint_maxTime: 30s"]))
+    landed_fight = f"(numberOfUnitsInEnemyTeam(withinRange=600, greaterThan=0) or {near('sfIntel', 1000)})"
+    s.append(section("l1_landed_strike", "Высадились у врага (враг рядом / его база) -> ударная дивизия: штурм",
+                     f"self.hasFlag(id=9) and {ABOARD_NOT} and {landed_fight}",
+                     ["addResources: unsetFlag=9", "clearAllWaypoints: true", f"convertTo: {unit}_strike"]))
+    s.append(section("l2_landed_patrol", "Высадились на свободном острове -> " + ("поисковая дивизия: зачистка месторождений, прикрытие инженеров" if "patrol" in p["roles"] else "ударная дивизия"),
+                     f"self.hasFlag(id=9) and {ABOARD_NOT} and numberOfUnitsInEnemyTeam(withinRange=600, lessThan=1) and {none_near('sfIntel', 1000)}",
+                     ["addResources: unsetFlag=9", "clearAllWaypoints: true", f"convertTo: {unit}_{'patrol' if 'patrol' in p['roles'] else 'strike'}"]))
     if aa:
         s.append(section("v3_air", "Авиация врага рядом -> на перехват", f"{FREE} and {near('sfAirWarn', 900)}",
                          move_to("sfAirWarn", kind="attackMove", rng=900, max_time=20)))
@@ -358,20 +393,20 @@ def reserve_unit(unit, p):
                 "Heavy": f"numberOfUnitsInTeam(withTag='sfArmy', greaterThan=10) and numberOfUnitsInTeam(withTag='sfGarrisonHeavy') < {bases_n()} * 2",
                 "AA": f"{exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfGarrisonAA') < {bases_n()}"}[k]
         s.append(section("o1_garrison", "Базе нужен гарнизон -> в гарнизон (по одному, до 5 на базу)",
-                         f"not self.hasFlag(id=3) and {at_muster} and {no_order} and {exists('sfPostNeed')} and numberOfUnitsInTeam(withTag='sfGarrison') < {bases_n()} * 5 and {gate}",
+                         f"not self.hasFlag(id=3) and {ABOARD_NOT} and {at_muster} and {no_order} and {exists('sfPostNeed')} and numberOfUnitsInTeam(withTag='sfGarrison') < {bases_n()} * 5 and {gate}",
                          ["clearAllWaypoints: true", f"convertTo: {unit}_garrison"]))
     # --- приказы: вся группа разом ---
     if "patrol" in p["roles"]:
         s.append(section("o2_patrol", "Приказ «поиск» рядом -> в поисковую дивизию",
-                         f"not self.hasFlag(id=3) and {near('sfOrderPatrol', 280)}",
+                         f"not self.hasFlag(id=3) and {ABOARD_NOT} and {near('sfOrderPatrol', 280)}",
                          ["clearAllWaypoints: true", "addResources: unsetFlag=4, unsetFlag=7", f"convertTo: {unit}_patrol"]))
     if "strike" in p["roles"]:
         s.append(section("o3_strike", "Приказ «удар» рядом -> в ударную дивизию",
-                         f"not self.hasFlag(id=3) and {near('sfOrderStrike', 280)} and {none_near('sfOrderPatrol', 400)}",
+                         f"not self.hasFlag(id=3) and {ABOARD_NOT} and {near('sfOrderStrike', 280)} and {none_near('sfOrderPatrol', 400)}",
                          ["clearAllWaypoints: true", "addResources: unsetFlag=4, unsetFlag=7", f"convertTo: {unit}_strike"]))
     R = "numberOfUnitsInTeam(withTag='sfReserve', withinRange=250)"
     calm = "numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1)"
-    ready = f"not self.hasFlag(id=3) and {at_muster} and {no_order} and {calm}"
+    ready = f"not self.hasFlag(id=3) and {ABOARD_NOT} and {none_near('sfBoardCall', 400)} and {at_muster} and {no_order} and {calm}"
     pn, pb = CFG["patrol_n"], CFG["patrol_n_big"]
     lights = "numberOfUnitsInTeam(withTag='sfLight', withinRange=250, greaterThan=1)"
     patrol_need = (f"(numberOfUnitsInTeam(withTag='sfPatrol', lessThan={pn}) or numberOfUnitsInTeam(withTag='sfPatrol', lessThan={pb}) "
@@ -390,11 +425,11 @@ def reserve_unit(unit, p):
                      ["spawnUnits: sf_order_strike"]))
     if k == "Light":
         s.append(section("s0_scout", "Нет данных о базе врага и нет разведчика -> один лёгкий танк уходит в разведку",
-                         f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {near('sfMuster', 400)} and {missing('sfIntel')} and {missing('sfScoutGround')} and numberOfUnitsInTeam(withTag='sfGround', greaterThan=1) and {none_near('sfOrder', 400)}",
+                         f"{FREE} and {near('sfMuster', 400)} and {missing('sfIntel')} and {missing('sfScoutGround')} and numberOfUnitsInTeam(withTag='sfGround', greaterThan=1) and {none_near('sfOrder', 400)}",
                          ["convertTo: sf_scout"]))
     if k == "Inf":
         s.append(section("g8_board", "Десант: садимся в транспорт на сборном пункте",
-                         f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfMuster', 400)} and {near('sfCargo', 350)}",
+                         f"{FREE} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfMuster', 400)} and {near('sfCargo', 350)}",
                          ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfCargo",
                           "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 350",
                           "addWaypoint_maxTime: 20s"]))
@@ -430,18 +465,18 @@ def division_unit(unit, p, role):
     k = p["kind"]
     aa = k == "AA"
     rt = ROLE_TAG[role]
-    s = ground_common(p)
+    s = ground_common(p) + transport_events(landed_flag=False)
     no_order = none_near("sfOrder", 400)
     fr, er = CFG["fallback_ratio"], CFG["engage_ratio"]
     if not aa:
         s.append(section("d0_recall", "БАЗА В ОПАСНОСТИ -> дивизия возвращается (враг попадёт в клещи)",
-                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {exists('sfDanger')} and {none_near('sfDanger', 600)}",
+                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {ABOARD_NOT} and not self.hasFlag(id=7) and {exists('sfDanger')} and {none_near('sfDanger', 600)}",
                          ["addResources: setFlag=7"] + move_to("sfDanger", kind="attackMove", clear=True)))
         s.append(section("d0_recall_end", "Дошли до базы или угроза снята -> отзыв окончен",
                          f"self.hasFlag(id=7) and ({missing('sfDanger')} or {near('sfDanger', 600)})",
                          ["addResources: unsetFlag=7"]))
     s.append(section("d1_fallback", "Враг рядом сильнее -> отход к ближайшей базе (турели, гарнизон, ремонт)",
-                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, GROUND_KINDS)} * {fr} + 1",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {ABOARD_NOT} and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, GROUND_KINDS)} * {fr} + 1",
                      ["addResources: setFlag=4"] + move_to("sfBase", clear=True)))
     s.append(section("d2_fallback_end", "Дошли до базы или оторвались -> отход окончен",
                      f"self.hasFlag(id=4) and ({near('sfBase', 350)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
@@ -509,9 +544,25 @@ def division_unit(unit, p, role):
         sp = role_power(rt, 350)
         big = CFG["strike_power"]
         allin = "numberOfUnitsInTeam(withTag='sfArmy', greaterThan=100)"
-        s.append(section("s1_base", f"Сила дивизии >= {big} (или армия у лимита) -> штурм базы врага",
+        s.append(section("s1_base", f"Сила дивизии >= {big} (или армия у лимита) -> штурм базы врага (по суше не дойти -> s_noreach: высадка)",
                          f"{idle} and {exists('sfIntel')} and ({sp} >= {big} or {allin})",
-                         move_to("sfIntel", kind="attackMove", max_time=150)))
+                         move_to("sfIntel", kind="attackMove", max_time=150) + ["addWaypoint_triggerActionIfFailed: s_noreach"]))
+        # Высадка: база врага за водой (остров). Флаг 8 «нужна высадка» + метка sf_need_landing:
+        # верфь строит десантный корабль, он встаёт у сборного пункта и зовёт на борт.
+        s.append(section("s1_land_board", "Нужна высадка и десантный корабль зовёт на борт -> садимся",
+                         f"self.hasFlag(id=8) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {ABOARD_NOT} and {near('sfBoardCall', 1000)}",
+                         ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfSeaTransport",
+                          "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 1000",
+                          "addWaypoint_target_mapMustBeReachable: false", "addWaypoint_maxTime: 40s"]))
+        s.append(section("s1_land_call", "Нужна высадка -> метка для верфи и десантного корабля (обновляется)",
+                         f"self.hasFlag(id=8) and {ABOARD_NOT} and {none_near('sfNeedLanding', 600)}",
+                         ["spawnUnits: sf_need_landing"]))
+        s.append(section("s1_land_wait", "Нужна высадка -> ждать десантный корабль на сборном пункте",
+                         f"self.hasFlag(id=8) and {idle} and {none_near('sfBoardCall', 1000)} and {none_near('sfMuster', 250)} and {exists('sfMuster')}",
+                         move_to("sfMuster", max_time=90)))
+        s.append(section("s1_land_clear", "Базы врага больше не знаем / транспорт строить негде -> высадка не нужна",
+                         f"self.hasFlag(id=8) and {ABOARD_NOT} and ({missing('sfIntel')} or {missing('sfShipyard')} and {missing('sfSeaTransport')})",
+                         ["addResources: unsetFlag=8"]))
         s.append(section("s2_big", f"Сила дивизии >= {big} -> удар по крупным силам врага",
                          f"{idle} and {exists('sfContactBig')} and {sp} >= {big} and {missing('sfIntel')}",
                          move_to("sfContactBig", kind="attackMove", max_time=120)))
@@ -526,9 +577,10 @@ def division_unit(unit, p, role):
                          f"{idle} and {unknown} and {enemy_ref_global()} != null",
                          ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
         s += explore_blocks(f"{none_near('sfAlarm', alarm_r)} and {unknown} and {enemy_ref_global()} == null")
+        s.append("# База врага по суше недостижима (остров) -> флаг 8 «нужна высадка»\n[hiddenAction_s_noreach]\naddResources: setFlag=8\n")
     if k in ("Light", "Inf"):
         s.append(section("d8_cohesion", "Оторвался от дивизии на марше -> подтянуться к тяжёлым",
-                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and numberOfUnitsInEnemyTeam(withinRange=320, lessThan=1) and numberOfUnitsInTeam(withTag='{rt}', withinRange=160, lessThan=3) and {near(rt + 'Heavy', 700)} and {none_near('sfMuster', 300)}",
+                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {ABOARD_NOT} and numberOfUnitsInEnemyTeam(withinRange=320, lessThan=1) and numberOfUnitsInTeam(withTag='{rt}', withinRange=160, lessThan=3) and {near(rt + 'Heavy', 700)} and {none_near('sfMuster', 300)}",
                          move_to(rt + "Heavy", rng=700, max_time=3, clear=True)))
     return s
 
@@ -602,6 +654,7 @@ def helicopter():
                      f"{free} and {near('sfContact', 600)} and ({near('sfBase', 700)} or {own_power(300, AIR_KINDS)} >= {enemy_power(450)} * 0.8)",
                      move_to("sfContact", kind="attackMove", rng=600, reach=False, max_time=30)))
     s.append(escort_section("h4b_escort", free))
+    s.append(convoy_section("h4c_convoy", free, reach=False))
     at_home = f"{free} and {none_near('sfContact', 600)} and {near('sfAirFactory', 450)}"
     s.append(section("h5_raid", "РЕЙД: звено >= 3 бьёт слабую цель (экономика врага), обходя крупные силы",
                      f"{at_home} and {exists('sfContactWeak')} and numberOfUnitsInTeam(withTag='sfHeli', withinRange=350, greaterThan=2)",
@@ -638,6 +691,7 @@ def jet():
                      f"{free} and {exists('sfAirWarn')}",
                      move_to("sfAirWarn", kind="attackMove", reach=False, max_time=40)))
     s.append(escort_section("j4b_escort", free))
+    s.append(convoy_section("j4c_convoy", free, reach=False))
     s.append(section("j5_escort", "Прикрытие вертолётов от авиации",
                      f"{free} and {exists('sfHeli')} and {none_near('sfHeli', 200)}",
                      ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfHeli",
@@ -652,6 +706,43 @@ def jet():
                      f"{free} and {none_near('sfAirFactory', 400)} and {exists('sfAirFactory')}",
                      move_to("sfAirFactory", reach=False)))
     return s
+
+
+def heli_scout():
+    """Разведывательный вертолёт: облетает СВОБОДНЫЕ месторождения (метки sf_pool_unscouted —
+    «давно не проверяли»), ищет у них врага (метка контакта -> месторождение «опасно», инженеры
+    туда не едут), отмечает базы врага. Боя избегает. Месторождения проверены -> разведка местности."""
+    s = []
+    s += intel_blocks(CFG["sight"])
+    s.append(section("k0_intel", "Видим много врагов вдали от своих баз -> отметить базу врага",
+                     f"numberOfUnitsInEnemyTeam(withinRange={CFG['sight']}, greaterThan=3) and {none_near('sfIntel', 500)} and {none_near('sfBase', 700)}",
+                     ["spawnUnits: sf_intel"]))
+    s += repair_blocks(170, 4, repair_tag="sfRepairAir", reach=False)
+    s.append(section("k1_evade", "Под огнём вдали от баз -> не ввязываться: уходить к авиазаводу",
+                     f"self.hasTakenDamage(withinSeconds=1) and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', 400)}",
+                     ["addResources: setFlag=4"] + move_to("sfAirFactory", reach=False, clear=True)))
+    s.append(section("k2_evade_end", "Оторвались / дома -> снова в поиск",
+                     f"self.hasFlag(id=4) and ({near('sfAirFactory', 300)} or {near('sfBase', 300)} or numberOfUnitsInEnemyTeam(withinRange=500, lessThan=1) and self.hp(greaterThan=110))",
+                     ["addResources: unsetFlag=4"]))
+    free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
+    unscouted = "numberOfUnitsInTeam(withTag='sfPoolUnscouted', greaterThan=0, allTeams=true)"
+    s.append(section("k3_pool", "К ближайшему непроверенному свободному месторождению",
+                     f"{free} and {unscouted}",
+                     move_to("sfPoolUnscouted", team="any", reach=False, max_time=60)))
+    s.append(section("k4_explore", "Все свободные месторождения проверены -> разведка местности (ищем новые и врага)",
+                     f"{free} and numberOfUnitsInTeam(withTag='sfPoolUnscouted', lessThan=1, allTeams=true)",
+                     ["addWaypoint_type: move", "addWaypoint_position_offsetFromSelf: 0,0",
+                      "addWaypoint_position_randomOffsetFromSelf: 1500,1500", "addWaypoint_maxTime: 40s"]))
+    return s
+
+
+def convoy_section(name, free, reach=True):
+    """Охрана десантного корабля в рейсе (метка sf_convoy_call)."""
+    return section(name, "Десантный корабль в рейсе (метка вызова) -> охранять его (guard)",
+                   f"{free} and {exists('sfConvoyCall')} and ({near('sfSeaTransport', 1000)} or {near('sfShipyard', 900)} or {near('sfConvoyCall', 900)})",
+                   ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfSeaTransport",
+                    "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
+                    f"addWaypoint_target_mapMustBeReachable: {'true' if reach else 'false'}", "addWaypoint_maxTime: 20s"])
 
 
 # ============================ ПАРОМ ИНЖЕНЕРОВ ============================
@@ -746,42 +837,248 @@ def ferry():
     return s
 
 
-NAVAL_KINDS = ["sfBoat", "sfFrigate", "sfTurret"]
+# ============================ ФЛОТ ============================
+# Верфь строится СРАЗУ, если у штаба есть вода (пробы sf_site_ship_probe). Состав:
+#  * катер (ПВО) и подлодка — сразу: разведка и патруль акватории (подлодка — единственная
+#    защита от вражеских подлодок: торпеды бьют подводные и надводные цели);
+#  * десантный корабль sf_seatransport (воздушная подушка: выезжает на берег) — сразу третьим:
+#    высадки на острова. Два вида рейса:
+#      ОСТРОВ (флаг 7): инженер не может доехать ни до одного свободного месторождения (метка
+#        sf_need_ferry) -> корабль у сборного пункта забирает инженеров и резерв, высаживает у
+#        ближайшего свободного месторождения; резерв после высадки -> поисковая дивизия (зачистка
+#        острова, прикрытие инженеров), инженеры ставят точку экспансии;
+#      ДЕСАНТ (флаг 6): ударная дивизия не может дойти до базы врага по суше (метка
+#        sf_need_landing) -> корабль забирает ударную дивизию и резерв, высаживает у базы врага.
+#    В рейсе корабль ставит метки sf_convoy_call: катера, подлодки, фрегаты, вертолёты и
+#    истребители охраняют его.
+#  * дальше фрегаты (флагманы), катера эскорта, подлодки — по пропорциям.
+# Флаги десантного корабля: 2 — рейс, 5 — отбой (возврат), 6 — десант на базу врага, 7 — остров.
+
+NAVAL_KINDS = ["sfBoat", "sfFrigate", "sfSub", "sfTurret"]
+
+
+def naval_patrol(prefix, free, rng=800):
+    """Патруль/разведка акватории: случайные точки вокруг себя; ушли от верфи дальше 1000
+    дольше patrol_home с -> домой. Секундомер сбрасывается у верфи."""
+    ph = CFG["patrol_home"]
+    return [section(f"{prefix}_ptimer", "У верфи -> секундомер патруля сброшен",
+                    f"{near('sfShipyard', 1000)}", ["resetCustomTimer: true"]),
+            section(f"{prefix}_phome", f"Патрулируем далеко от верфи дольше {ph} с -> домой (ремонт, доклад)",
+                    f"{free} and self.customTimer(laterThanSeconds={ph}) and {exists('sfShipyard')}",
+                    move_to("sfShipyard", max_time=90)),
+            section(f"{prefix}_patrol", "Нет задачи -> патруль и разведка акватории (случайная точка рядом)",
+                    f"{free}",
+                    ["addWaypoint_type: attackMove", "addWaypoint_position_offsetFromSelf: 0,0",
+                     f"addWaypoint_position_randomOffsetFromSelf: {rng},{rng}", "addWaypoint_maxTime: 35s"])]
+
+
+def naval_intel(name):
+    return section(name, "Видим много врагов вдали от своих баз -> отметить базу врага",
+                   f"numberOfUnitsInEnemyTeam(withinRange={CFG['sight']}, greaterThan=3) and {none_near('sfIntel', 500)} and {none_near('sfBase', 700)}",
+                   ["spawnUnits: sf_intel"])
 
 
 def boat():
-    """Зенитный катер: бьёт только авиацию -> эскорт фрегата, перехват у верфи."""
+    """Зенитный катер: бьёт только авиацию -> охрана десантного корабля, эскорт фрегата,
+    без фрегата — патруль и разведка акватории."""
     s = []
     s += intel_blocks(CFG["sight"])
+    s.append(naval_intel("n0_intel"))
     s += repair_blocks(160, 4, repair_tag="sfRepairSea")
     s += micro_blocks(190, 160, aa=True, ground=False, kite=False, rotate=False, kinds=NAVAL_KINDS, rally="sfShipyard")
     free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
-    s.append(section("n0_fallback", "Бьют с воды/земли, фрегата рядом нет -> к верфи (катер по ним не стреляет)",
-                     f"self.hasTakenDamage(withinSeconds=1) and not self.hasFlag(id=3) and not self.hasFlag(id=4) and self.lastDamagedBy() != null and not self.lastDamagedBy().isFlying() and {none_near('sfFrigate', 250)} and {none_near('sfBase', 400)}",
+    s.append(section("n0_fallback", "Бьют с воды/земли, фрегата и подлодки рядом нет -> к верфи (катер по ним не стреляет)",
+                     f"self.hasTakenDamage(withinSeconds=1) and not self.hasFlag(id=3) and not self.hasFlag(id=4) and self.lastDamagedBy() != null and not self.lastDamagedBy().isFlying() and {none_near('sfFrigate', 250)} and {none_near('sfSub', 250)} and {none_near('sfBase', 400)}",
                      ["addResources: setFlag=4"] + move_to("sfShipyard", clear=True)))
     s.append(section("n0_fallback_end", "Отход окончен",
                      f"self.hasFlag(id=4) and ({near('sfShipyard', 300)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
                      ["addResources: unsetFlag=4"]))
-    s.append(section("n1_escort", "Есть флагман -> ПВО-эскорт фрегата",
+    s.append(section("n1_intercept", "Авиация врага рядом -> перехват",
+                     f"{free} and {near('sfAirWarn', 700)}",
+                     move_to("sfAirWarn", kind="attackMove", rng=700, max_time=20)))
+    s.append(convoy_section("n2_convoy", free))
+    s.append(section("n3_escort", "Есть флагман -> ПВО-эскорт фрегата",
                      f"{free} and {exists('sfFrigate')}",
                      ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfFrigate",
                       "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
                       "addWaypoint_target_mapMustBeReachable: true", "addWaypoint_maxTime: 20s"]))
-    s.append(section("n2_intercept", "Авиация врага у верфи -> перехват",
-                     f"{free} and {missing('sfFrigate')} and {near('sfAirWarn', 900)}",
-                     move_to("sfAirWarn", kind="attackMove", rng=900, max_time=20)))
-    s.append(section("n3_home", "Фрегата нет -> ждать у верфи",
-                     f"{free} and {missing('sfFrigate')} and {none_near('sfShipyard', 300)} and {exists('sfShipyard')}",
-                     move_to("sfShipyard")))
+    s += naval_patrol("n4", f"{free} and {missing('sfFrigate')}", rng=900)
+    return s
+
+
+def sub():
+    """Подлодка: торпеды по подводным и надводным целям. Охота на вражеские подлодки и корабли,
+    охрана десантного корабля, патруль и разведка акватории."""
+    s = []
+    s += intel_blocks(CFG["sight"], aa_spotter=False)
+    s.append(naval_intel("u0_intel"))
+    s += repair_blocks(420, 10, repair_tag="sfRepairSea")
+    s += micro_blocks(240, 420, aa=False, ground=True, kite=False, rotate=False, kinds=NAVAL_KINDS, rally="sfShipyard")
+    free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
+    fr, er = CFG["fallback_ratio"], CFG["engage_ratio"]
+    s.append(section("u1_fallback", "Враг рядом сильнее -> отход к верфи",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, NAVAL_KINDS)} * {fr} + 1",
+                     ["addResources: setFlag=4"] + move_to("sfShipyard", clear=True)))
+    s.append(section("u2_fallback_end", "Оторвались или дошли до своих -> отход окончен",
+                     f"self.hasFlag(id=4) and ({near('sfShipyard', 300)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
+                     ["addResources: unsetFlag=4"]))
+    s.append(section("u3_defend", "Атакована верфь/постройка у воды -> на защиту",
+                     f"{free} and {near('sfAlarm', 900)}",
+                     move_to("sfAlarm", kind="attackMove", rng=900, max_time=40)))
+    s.append(convoy_section("u4_convoy", free))
+    s.append(section("u5_engage", "Контакт рядом и своих не меньше -> атака",
+                     f"{free} and {near('sfContact', 450)} and ({near('sfShipyard', 700)} or {own_power(300, NAVAL_KINDS)} >= {enemy_power(450)} * {er})",
+                     move_to("sfContact", kind="attackMove", rng=450, max_time=30)))
+    s += naval_patrol("u6", free, rng=800)
     return s
 
 
 def frigate():
     s = []
     s += intel_blocks(CFG["sight"])
+    s.append(naval_intel("n0_intel"))
     s += repair_blocks(850, 21, repair_tag="sfRepairSea")
     s += micro_blocks(330, 850, aa=False, ground=True, kite=True, rotate=True, kinds=NAVAL_KINDS, rally="sfShipyard")
     s += naval_tactics(NAVAL_KINDS, rally="sfShipyard", contact_r=500, wave=4, wave_big=7)
+    return s
+
+
+def seatransport():
+    """Десантный корабль (см. «ФЛОТ»)."""
+    s = []
+    s += intel_blocks(CFG["sight"])
+    cap = CFG["sea_cap"]
+    s.append(section("r1_heal", "Ремонт у верфи / своей базы",
+                     f"self.hp(lessThan={SEA_HP - 1}) and ({near('sfRepairSea', 260)} or {near('sfRepair', 260)})",
+                     [f"addResources: hp={max(6, SEA_HP // 60)}"]))
+    loaded = "self.transportingCount(greaterThan=0)"
+    empty = "self.transportingCount(lessThan=1)"
+    unloading = "self.isTransportUnloading()"
+    timer = "self.customTimer(laterThanSeconds={})".format
+    pool_free = "numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=0, allTeams=true)"
+    no_pool = "numberOfUnitsInTeam(withTag='sfPoolFree', lessThan=1, allTeams=true)"
+    at_pool = "numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=160, greaterThan=0, allTeams=true)"
+    home = "not self.hasFlag(id=2) and not self.hasFlag(id=5)"
+    hp_ok = f"self.hp(greaterThan={int(SEA_HP * 0.6)})"
+    hp_bad = f"self.hp(lessThan={int(SEA_HP * 0.4)})"
+    abort = ["addResources: setFlag=5, unsetFlag=2", "resetCustomTimer: true"] + move_to("sfShipyard", reach=False, clear=True)
+    need_island = f"({exists('sfNeedFerry')} or self.hasFlag(id=7))"
+    need_enemy = f"({exists('sfNeedLanding')} or self.hasFlag(id=6)) and {exists('sfIntel')}"
+    s.append(section("c1_convoy", "В рейсе -> метка вызова охраны (флот и авиация идут с нами)",
+                     f"self.hasFlag(id=2) and {none_near('sfConvoyCall', 400)}",
+                     ["spawnUnits: sf_convoy_call"]))
+    s.append(section("c2_timer", "Пустой и не в рейсе -> секундомер стоит (после первой посадки считает ожидание)",
+                     f"{empty} and {home}",
+                     ["resetCustomTimer: true"]))
+    # --- погрузка у сборного пункта ---
+    s.append(section("c3_island_call", "Инженер не может доехать до свободных месторождений (острова) -> погрузка: зовём на борт",
+                     f"{home} and {near('sfMuster', 300)} and {need_island} and {pool_free} and self.transportingCount(lessThan={cap}) and {none_near('sfBoardCall', 200)}",
+                     ["spawnUnits: sf_board_call", "addResources: setFlag=7, unsetFlag=6"]))
+    s.append(section("c4_enemy_call", "Ударной дивизии не дойти до базы врага по суше -> погрузка десанта",
+                     f"{home} and not self.hasFlag(id=7) and {near('sfMuster', 300)} and {need_enemy} and self.transportingCount(lessThan={cap}) and {none_near('sfBoardCall', 200)}",
+                     ["spawnUnits: sf_board_call", "addResources: setFlag=6"]))
+    s.append(section("c5_to_muster", "Нужна высадка -> к сборному пункту танкового завода (там резерв и инженеры)",
+                     f"{home} and not self.hasActiveWaypoint() and ({need_island} and {pool_free} or {need_enemy}) and {none_near('sfMuster', 200)} and {exists('sfMuster')}",
+                     move_to("sfMuster", reach=False, max_time=90)))
+    depart = f"({count_t('greaterThan', CFG['sea_full'] - 1)} or {count_t('greaterThan', 2)} and {timer(CFG['sea_wait'])} or {timer(CFG['sea_wait_max'])})"
+    s.append(section("c6_go_island", "ОТПЛЫТИЕ на остров: на борту 8+ (или 3+ и ждали 45 с, или ждали 90 с) -> к ближайшему свободному месторождению",
+                     f"{home} and self.hasFlag(id=7) and {loaded} and not {unloading} and {hp_ok} and {pool_free} and {depart}",
+                     ["addResources: setFlag=2", "resetCustomTimer: true"]
+                     + move_to("sfPoolFree", team="any", reach=False, max_time=150, clear=True) + ["addWaypoint_triggerActionIfFailed: c_abort"]))
+    s.append(section("c7_go_enemy", "ОТПЛЫТИЕ десанта: на борту 8+ (или 3+ и ждали 45 с, или ждали 90 с) -> к базе врага",
+                     f"{home} and self.hasFlag(id=6) and not self.hasFlag(id=7) and {loaded} and not {unloading} and {hp_ok} and {exists('sfIntel')} and {depart}",
+                     ["addResources: setFlag=2", "resetCustomTimer: true"]
+                     + move_to("sfIntel", reach=False, max_time=180, clear=True) + ["addWaypoint_triggerActionIfFailed: c_abort"]))
+    # --- рейс ---
+    s.append(section("c8_drop_pool", "Остров: у свободного месторождения на суше -> высадка",
+                     f"self.hasFlag(id=2) and self.hasFlag(id=7) and {loaded} and not {unloading} and {at_pool} and not self.isOverLiquid()",
+                     ["clearAllWaypoints: true", "startUnloadingTransport: true", "resetCustomTimer: true"]))
+    s.append(section("c9_drop_enemy", "Десант: у базы врага на суше -> высадка",
+                     f"self.hasFlag(id=2) and {loaded} and not {unloading} and not self.isOverLiquid() and {near('sfIntel', 450)}",
+                     ["clearAllWaypoints: true", "startUnloadingTransport: true", "resetCustomTimer: true"]))
+    s.append(section("c10_drop_fight", "На суше и враг рядом -> высадка: техника примет бой (в трюме она бесполезна)",
+                     f"self.hasFlag(id=2) and {loaded} and not {unloading} and not self.isOverLiquid() and numberOfUnitsInEnemyTeam(withinRange=320, greaterThan=0)",
+                     ["clearAllWaypoints: true", "startUnloadingTransport: true", "resetCustomTimer: true"]))
+    s.append(section("c11_abort", f"Рейс: корабль разбит (HP < 40%) над водой или рейс > {CFG['sea_flight']} с -> отбой, к верфи",
+                     f"self.hasFlag(id=2) and {loaded} and not {unloading} and self.isOverLiquid() and ({hp_bad} or {timer(CFG['sea_flight'])})",
+                     abort))
+    s.append(section("c12_abort_land", "Рейс: корабль разбит, но мы на суше -> высадить технику (пусть дерётся)",
+                     f"self.hasFlag(id=2) and {loaded} and not {unloading} and not self.isOverLiquid() and {hp_bad}",
+                     ["clearAllWaypoints: true", "startUnloadingTransport: true", "resetCustomTimer: true"]))
+    s.append(section("c13_route_island", "Остров: маршрут потерян -> к ближайшему свободному месторождению",
+                     f"self.hasFlag(id=2) and self.hasFlag(id=7) and {loaded} and not self.hasActiveWaypoint() and not {unloading} and numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=160, lessThan=1, allTeams=true)",
+                     move_to("sfPoolFree", team="any", reach=False, max_time=120) + ["addWaypoint_triggerActionIfFailed: c_abort"]))
+    s.append(section("c14_route_enemy", "Десант: маршрут потерян -> к базе врага (её нет -> отбой)",
+                     f"self.hasFlag(id=2) and self.hasFlag(id=6) and not self.hasFlag(id=7) and {loaded} and not self.hasActiveWaypoint() and not {unloading} and {none_near('sfIntel', 450)}",
+                     move_to("sfIntel", reach=False, max_time=120) + ["addWaypoint_triggerActionIfFailed: c_abort"]))
+    s.append(section("c15_done", "Высадили всех -> рейс окончен, к верфи",
+                     f"self.hasFlag(id=2) and {empty} and not {unloading} and {timer(3)}",
+                     ["addResources: unsetFlag=2, unsetFlag=6, unsetFlag=7", "resetCustomTimer: true"] + move_to("sfShipyard", reach=False, clear=True)))
+    # --- возврат / ожидание ---
+    s.append(section("c16_abort_end", "Отбой: дома (верфь / сборный пункт) -> можно снова",
+                     f"self.hasFlag(id=5) and ({near('sfShipyard', 300)} or {near('sfMuster', 300)} or {empty} and {timer(30)})",
+                     ["addResources: unsetFlag=5"]))
+    s.append(section("c17_abort_go", "Отбой, маршрут потерян -> к верфи",
+                     f"self.hasFlag(id=5) and not self.hasActiveWaypoint() and {none_near('sfShipyard', 300)} and {exists('sfShipyard')}",
+                     move_to("sfShipyard", reach=False)))
+    s.append(section("c18_unload_home", "Цели больше нет (месторождения заняты / базу врага забыли) -> высадить всех у сборного пункта",
+                     f"{home} and {loaded} and not {unloading} and {near('sfMuster', 300)} and (self.hasFlag(id=7) and {no_pool} or not self.hasFlag(id=7) and {missing('sfIntel')})",
+                     ["clearAllWaypoints: true", "startUnloadingTransport: true", "addResources: unsetFlag=6, unsetFlag=7"]))
+    s.append(section("c19_mode_clear", "Пустой, высадка больше не нужна -> режим рейса сброшен",
+                     f"{home} and {empty} and not {need_island} and not ({exists('sfNeedLanding')} and {exists('sfIntel')})",
+                     ["addResources: unsetFlag=6, unsetFlag=7"]))
+    s.append(section("c20_park", "Пустой, без задачи -> стоянка у верфи (ремонт)",
+                     f"{home} and {empty} and not self.hasActiveWaypoint() and not {need_island} and not ({exists('sfNeedLanding')} and {exists('sfIntel')}) and {none_near('sfShipyard', 250)} and {exists('sfShipyard')}",
+                     move_to("sfShipyard", reach=False)))
+    s.append("# Цель рейса не найдена -> отбой\n[hiddenAction_c_abort]\n" + "\n".join(abort) + "\n")
+    return s
+
+
+def count_t(op, n):
+    return f"self.transportingCount({op}={n})"
+
+
+def unit_price(unit, sub=None):
+    """Цена из [core] .ini юнита: заводы списывают её сами (produceUnits из hiddenAction бесплатен)."""
+    path = os.path.join(UNITS, unit, (sub or unit) + ".ini")
+    m = re.search(r"^price:\s*(\d+)", open(path, encoding="utf-8").read(), re.M)
+    return int(m.group(1))
+
+
+def unit_hp(unit):
+    m = re.search(r"^maxHp:\s*(\d+)", open(os.path.join(UNITS, unit, unit + ".ini"), encoding="utf-8").read(), re.M)
+    return int(m.group(1))
+
+
+SEA_HP = 1100   # уточняется в main() по units/sf_seatransport/sf_seatransport.ini
+
+
+def shipyard():
+    """Верфь: сразу катер + подлодка (разведка/патруль) -> десантный корабль -> флот по пропорциям."""
+    base = army_limit()
+    pb, ps, pf, pt = (unit_price("sf_boat"), unit_price("sf_sub"), unit_price("sf_frigate"), unit_price("sf_seatransport"))
+    naval_ok = f"{base} and numberOfUnitsInTeam(withTag='sfNaval', lessThan={CFG['naval_cap']}) and self.queueSize(lessThan=2)"
+    boats, subs, frig = (f"numberOfUnitsInTeam(withTag='{t}')" for t in ("sfBoat", "sfSub", "sfFrigate"))
+    tr = "numberOfUnitsInTeam(withTag='sfSeaTransport')"
+    eco = f"({count('sfExtractor', 'greaterThan', 3)} or {credits(1500)})"
+    s = []
+    def make(name, comment, cond, unit, price, t):
+        s.append(section(name, comment, f"self.customTimer(laterThanSeconds={t}) and {naval_ok} and {cond} and {credits(price + 30)}",
+                         [f"addResources: credits=-{price}", f"produceUnits: {unit}", "resetCustomTimer: true"]))
+    make("y1_boat", "Первый катер — сразу: разведка и патруль акватории, ПВО", f"{boats} < 1", "sf_boat", pb, 2)
+    make("y2_sub", "Первая подлодка — сразу: патруль, защита от вражеских подлодок", f"{subs} < 1", "sf_sub", ps, 2)
+    make("y3_transport", "Десантный корабль — сразу (захват островов, высадки к врагу)",
+         f"{tr} < 1 and self.queueSize(lessThan=1)", "sf_seatransport", pt, 2)
+    make("y3b_transport", "Второй десантный корабль: высадка к врагу при большой армии",
+         f"{tr} < 2 and self.queueSize(lessThan=1) and {exists('sfNeedLanding')} and numberOfUnitsInTeam(withTag='sfArmy', greaterThan=25) and {credits(3000)}",
+         "sf_seatransport", pt, 5)
+    make("y4_sub", "Подлодки: 2 на патруль, до 4 при большом флоте/запасе",
+         f"({subs} < 2 and {eco} or {subs} < 4 and {subs} < {frig} + 2 and {credits(2500)})", "sf_sub", ps, 12)
+    make("y5_boat", "Катера: 2 на патруль, дальше 2-3 на фрегат (ПВО-эскорт)",
+         f"({boats} < 2 or {frig} > {boats} - 3 and {boats} < 8) and {eco}", "sf_boat", pb, 9)
+    make("y6_frigate", "Фрегат-флагман: когда есть эскорт (катеров больше фрегатов на 2)",
+         f"{boats} > 1 and {frig} < {boats} - 1 and {frig} < 4 and {eco}", "sf_frigate", pf, 20)
+    s += building_intel()
     return s
 
 
@@ -825,11 +1122,11 @@ def hq():
     s.append(section("e1_builder", "Инженеры №1-2 сразу: быстрее встают заводы и турели",
                      f"{count('sfBuilder','lessThan',3)} and {credits(260)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    s.append(section("e2_builder", "Инженер №3: при 2+ экстракторах или запасе денег",
-                     f"{count('sfBuilder','lessThan',4)} and ({count('sfExtractor','greaterThan',1)} or {credits(1200)}) and {credits(400)}",
+    s.append(section("e2_builder", "Инженер №3 — сразу, пока есть свободные месторождения (захват месторождений — главная цель)",
+                     f"{count('sfBuilder','lessThan',4)} and ({pools_free} or {count('sfExtractor','greaterThan',1)} or {credits(1200)}) and {credits(400)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
     s.append(section("e3_builder", "Инженеры №4-6 — экспансия: пока на карте есть свободные месторождения",
-                     f"{count('sfBuilder','lessThan',6)} and {pools_free} and ({count('sfExtractor','greaterThan',3)} or {credits(2500)}) and {credits(600)}",
+                     f"{count('sfBuilder','lessThan',6)} and {pools_free} and ({count('sfExtractor','greaterThan',1)} or {credits(1500)}) and {credits(600)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
     s.append(section("e4_builder", "Инженеры №7-8: огромный запас -> строить заводы быстрее",
                      f"{count('sfBuilder','lessThan',8)} and {credits(8000)}",
@@ -849,8 +1146,8 @@ def hq():
     s.append(section("p2_land", "Танковый завод №2 — когда экспансия пошла (есть аванпост) или денег с запасом",
                      f"{site_land} and {cnt_all(land,'lessThan',2)} and {count(land,'greaterThan',0)} and ({outposts} and {credits(900)} or {credits(1600)})",
                      ["spawnUnits: sf_site_land(offsetX=-130, offsetRandomX=40, offsetRandomY=90)"]))
-    s.append(section("p3_air", "Авиазавод №1 — при 4 экстракторах и армии 10+ (или запасе 3500)",
-                     f"{site_air} and {cnt_all('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} and {army_n(9)} or {credits(3500)}) and {credits(750)}",
+    s.append(section("p3_air", "Авиазавод №1 — СРАЗУ после танкового: разведвертолёт ищет месторождения, паром возит инженеров",
+                     f"{site_air} and {cnt_all('sfAirFactory','lessThan',1)} and {cnt_all(land,'greaterThan',0)} and {credits(750)}",
                      ["spawnUnits: sf_site_air(offsetX=140, offsetRandomX=60, offsetRandomY=120)"]))
     s.append(section("p3b_air", "Инженер ждёт переброску (острова / месторождения за водой) -> авиазавод №1 сразу (паром)",
                      f"{site_air} and {cnt_all('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',0)} and {exists('sfNeedFerry')} and {credits(800)}",
@@ -867,6 +1164,11 @@ def hq():
     s.append(section("p7_air", "Огромный запас (15000+) -> до 3 авиазаводов (общий лимит с аванпостами)",
                      f"{site_air} and {air_cap} and {count('sfAirFactory','greaterThan',1)} and {credits(15000)}",
                      ["spawnUnits: sf_site_air(offsetX=230, offsetY=120, offsetRandomX=150, offsetRandomY=200)"]))
+    # Верфь — СРАЗУ, если у штаба есть вода: 5 проб «здесь вода?» в радиусе ~500 (проба на воде
+    # станет площадкой sf_site_ship, на суше — меткой sf_noship на 90 с). Строит инженер (b2_build_shipyard).
+    s.append(section("p8_ship", "Верфь сразу после авиазавода: ищем воду у штаба (пробы)",
+                     f"{cnt_all('sfAirFactory','greaterThan',0)} and {cnt_all('sfShipyard','lessThan',1)} and numberOfUnitsInTeam(withTag='sfSiteShip', lessThan=1) and numberOfUnitsInTeam(withTag='sfShipProbe', lessThan=1) and {none_near('sfNoShip', 450)} and {credits(650)}",
+                     ["spawnUnits: " + ", ".join(["sf_site_ship_probe(offsetRandomX=500, offsetRandomY=500)"] * 5)]))
     # Оборона штаба: 3 наземные турели + 1 ПВО (как на точках экспансии) — к ним отходит армия
     no_site_t = "numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1)"
     no_site_aa = "numberOfUnitsInTeam(withTag='sfSiteTurretAA', withinRange=300, lessThan=1)"
@@ -891,9 +1193,15 @@ def hq():
     s += building_intel()
     return s
 
+def ship_hold():
+    """Верфь заказана (площадка ждёт инженера) -> заводы не тратят последние деньги: верфь — сразу."""
+    return f"({missing('sfSiteShip')} or {credits(1300)})"
+
+
 def land_factory():
     base = army_limit()
-    reserve = f"({count('sfExtractor','greaterThan',1)} or {credits(700)})"  # в самом начале — деньги на экстракторы
+    # в самом начале — деньги на экстракторы; заказана верфь (площадка ждёт) — копим на неё
+    reserve = f"({count('sfExtractor','greaterThan',1)} or {credits(700)}) and {ship_hold()}"
     tanks = "(numberOfUnitsInTeam(withTag='sfHeavy') + numberOfUnitsInTeam(withTag='sfLight'))"
     aa_n = "numberOfUnitsInTeam(withTag='sfAA')"
     air = exists("sfAirWarn")
@@ -950,15 +1258,26 @@ def land_factory():
 def air_factory():
     base = army_limit()
     s = []
-    # Паром инженеров: только завод у штаба (там ждут инженеры), 1 паром; второй — если первый в рейсе
-    s.append(section("a0_ferry", "Инженер ждёт переброску (метка sf_need_ferry) -> паром инженеров",
-                     f"{exists('sfNeedFerry')} and {near('sfHQ', 700)} and self.queueSize(lessThan=1) and ({missing('sfFerry')} and {credits(350)} or {count('sfFerry', 'lessThan', 2)} and {none_near('sfFerry', 900)} and {credits(2500)})",
+    pools_free = "numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=0, allTeams=true)"
+    ps = unit_price("sf_helicopter", "sf_helicopter_scout")
+    # Разведвертолёт — первым: облетает свободные месторождения (опасно ли), ищет врага
+    s.append(section("a0_scout", "Разведвертолёт — сразу: поиск и проверка месторождений",
+                     f"{missing('sfHeliScout')} and self.queueSize(lessThan=1) and {credits(ps + 30)}",
+                     [f"addResources: credits=-{ps}", "produceUnits: sf_helicopter_scout", "resetCustomTimer: true"]))
+    s.append(section("a0_scout2", "Второй разведвертолёт: много месторождений / большая армия",
+                     f"{count('sfHeliScout', 'lessThan', 2)} and self.queueSize(lessThan=1) and (numberOfUnitsInTeam(withTag='sfPoolFree', greaterThan=5, allTeams=true) or numberOfUnitsInTeam(withTag='sfArmy', greaterThan=20)) and {credits(1500)}",
+                     [f"addResources: credits=-{ps}", "produceUnits: sf_helicopter_scout", "resetCustomTimer: true"]))
+    # Паром инженеров: только завод у штаба (там ждут инженеры). 1 паром СРАЗУ, пока есть свободные
+    # месторождения (инженеры летят на дальние месторождения, не дожидаясь, что по суше не доехать);
+    # второй — если инженер ждёт переброску, а первый в рейсе
+    s.append(section("a0_ferry", "Свободные месторождения есть -> паром инженеров сразу (второй — если ждут переброску, а первый в рейсе)",
+                     f"{pools_free} and {near('sfHQ', 700)} and self.queueSize(lessThan=1) and ({missing('sfFerry')} and {credits(350)} or {count('sfFerry', 'lessThan', 2)} and {exists('sfNeedFerry')} and {none_near('sfFerry', 900)} and {credits(1500)})",
                      ["addResources: credits=-300", "produceUnits: sf_cargoheli_ferry", "resetCustomTimer: true"]))
     s.append(section("a1_jet_aa", "Вражеская авиация -> истребители-перехватчики (до 8)",
                      f"self.customTimer(laterThanSeconds=14) and {base} and {exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfJetAll', lessThan=8) and {credits(480)}",
                      ["addResources: credits=-450", "produceUnits: sf_jet", "resetCustomTimer: true"]))
     s.append(section("a2_heli", "Ударные вертолёты — рейды по экономике врага (до 10)",
-                     f"self.customTimer(laterThanSeconds=12) and {base} and numberOfUnitsInTeam(withTag='sfHeli', lessThan=10) and {credits(420)}",
+                     f"self.customTimer(laterThanSeconds=12) and {base} and {ship_hold()} and numberOfUnitsInTeam(withTag='sfHeli', lessThan=10) and {credits(420)}",
                      ["addResources: credits=-380", "produceUnits: sf_helicopter", "resetCustomTimer: true"]))
     s.append(section("a3_jet", "Истребитель прикрытия: 1 на 3 вертолёта",
                      f"self.customTimer(laterThanSeconds=14) and {base} and numberOfUnitsInTeam(withTag='sfJetAll') * 3 < numberOfUnitsInTeam(withTag='sfHeli') and {credits(480)}",
@@ -1121,6 +1440,42 @@ def ferry_call_marker():
                   "Паром инженеров с грузом / в рейсе: свободная авиация охраняет его (guard на sfFerry). 20 с.", a)
 
 
+def board_call_marker():
+    a = [section("expire", "Приказ действует 6 с (корабль ставит новый, пока есть места)", "self.timeAlive(laterThanSeconds=6)", ["deleteSelf: true"])]
+    return marker("sf_board_call", "sfBoardCall",
+                  "Десантный корабль у сборного пункта зовёт на борт: резерв рядом, ударная дивизия с флагом 8 и инженеры с флагом 8 садятся.", a)
+
+
+def convoy_call_marker():
+    a = [section("expire", "Срок жизни (корабль ставит новые по пути)", "self.timeAlive(laterThanSeconds=20)", ["deleteSelf: true"])]
+    return marker("sf_convoy_call", "sfConvoyCall",
+                  "Десантный корабль в рейсе: флот и авиация охраняют его (guard на sfSeaTransport). 20 с.", a)
+
+
+def need_landing_marker():
+    a = [section("expire", "Срок жизни (ждущая дивизия обновляет метку)", "self.timeAlive(laterThanSeconds=25)", ["deleteSelf: true"])]
+    return marker("sf_need_landing", "sfNeedLanding",
+                  "Ударная дивизия не может дойти до базы врага по суше (остров): нужен десантный корабль. 25 с.", a)
+
+
+def pool_scout_marker(scouted):
+    """Метки разведки месторождений (нейтральные, как маркеры месторождений; ищутся с allTeams/team: any).
+    sf_pool_unscouted — свободное месторождение давно не проверяли (цель разведвертолёта);
+    sf_pool_scouted — проверено, через 150 с снова «не проверено»."""
+    a = [section("gone", "Месторождение больше не свободно (занято/опасно) -> метка не нужна",
+                 "self.timeAlive(laterThanSeconds=1) and numberOfUnitsInTeam(withTag='sfPoolFree', withinRange=45, lessThan=1, allTeams=true)",
+                 ["deleteSelf: true"])]
+    if scouted:
+        a.append(section("stale", "Проверяли давно (150 с) -> снова нужна разведка", "self.timeAlive(laterThanSeconds=150)",
+                         ["convertTo: sf_pool_unscouted"]))
+        return marker("sf_pool_scouted", "sfPoolScout, sfPoolScouted", "Свободное месторождение недавно проверено разведкой. 150 с.", a)
+    a.append(section("seen", "Разведвертолёт или армия суб-фракции рядом -> проверено",
+                     "numberOfUnitsInTeam(withTag='sfHeliScout', withinRange=150, greaterThan=0, allTeams=true) or numberOfUnitsInTeam(withTag='sfArmy', withinRange=150, greaterThan=0, allTeams=true)",
+                     ["convertTo: sf_pool_scouted"]))
+    return marker("sf_pool_unscouted", "sfPoolScout, sfPoolUnscouted",
+                  "Свободное месторождение давно не проверяли: цель разведывательного вертолёта.", a)
+
+
 # ============================ ЗАПИСЬ ============================
 
 def strip_ai(text):
@@ -1174,7 +1529,23 @@ def write_new(rel, text):
     open(path, "w", encoding="utf-8").write(text)
 
 
+def write_heli_scout():
+    """Разведвертолёт = копия ударного вертолёта (графика, оружие) с другим именем, тегами, скоростью и ИИ."""
+    body = strip_ai(open(os.path.join(UNITS, "sf_helicopter", "sf_helicopter.ini"), encoding="utf-8").read())
+    for k, v in (("name", "sf_helicopter_scout"), ("displayText", "Разведывательный вертолёт отряда"),
+                 ("displayDescription", "Облетает месторождения: ищет свободные и проверяет, нет ли там врага. Боя избегает."),
+                 ("tags", "sfUnit, sfArmy, sfAir, sfScout, sfHeliScout"), ("price", "300"), ("maxHp", "170"),
+                 ("fogOfWarSightRange", "18"), ("moveSpeed", "2.3")):
+        body = set_core(body, k, v)
+    head = ("# СГЕНЕРИРОВАНО tools/gen_ai.py из sf_helicopter.ini: разведывательный вертолёт.\n"
+            "# Не править вручную: python3 tools/gen_ai.py\n")
+    text = head + body + "\n# ===================== ИИ (сгенерировано tools/gen_ai.py) =====================\n" + "\n".join(heli_scout())
+    write_new("sf_helicopter/sf_helicopter_scout.ini", text)
+
+
 def main():
+    global SEA_HP
+    SEA_HP = unit_hp("sf_seatransport")
     for unit, p in GROUND.items():
         write_ground(unit, p)   # резерв (базовый тип) + ролевые варианты
     write_unit("sf_scout/sf_scout.ini", scout())
@@ -1183,7 +1554,11 @@ def main():
     write_unit("sf_jet_scout/sf_jet_scout.ini",
                scout(home="sfAirFactory", reach=False, explore=1800, conv="sf_jet", max_hp=150, heal=4))
     write_unit("sf_cargoheli/sf_cargoheli_ferry.ini", ferry())
+    write_heli_scout()
     write_unit("sf_boat/sf_boat.ini", boat())
+    write_unit("sf_sub/sf_sub.ini", sub())
+    write_unit("sf_seatransport/sf_seatransport.ini", seatransport())
+    write_unit("sf_shipyard/sf_shipyard.ini", shipyard())
     write_unit("sf_frigate/sf_frigate.ini", frigate())
     write_unit("sf_hq/sf_hq.ini", hq(), core={"tags": "sfUnit, sfBuilding, sfHQ, sfBase, sfRepair, sfRally",
                                                   "generation_resources": "credits=4", "generation_delay": "60"})
@@ -1202,6 +1577,11 @@ def main():
     write_new("sf_explore/sf_explore.ini", explore_marker())
     write_new("sf_ferry/sf_need_ferry.ini", need_ferry_marker())
     write_new("sf_ferry/sf_ferry_call.ini", ferry_call_marker())
+    write_new("sf_landing/sf_board_call.ini", board_call_marker())
+    write_new("sf_landing/sf_convoy_call.ini", convoy_call_marker())
+    write_new("sf_landing/sf_need_landing.ini", need_landing_marker())
+    write_new("sf_pool_marker/sf_pool_unscouted.ini", pool_scout_marker(scouted=False))
+    write_new("sf_pool_marker/sf_pool_scouted.ini", pool_scout_marker(scouted=True))
     print("ok")
 
 
