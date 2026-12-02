@@ -287,6 +287,13 @@ def match(a):
     gm = re.findall(r"(\d\d:\d\d:\d\d)\.\d+: [^\n]*has been wiped out", txt)
     result["end_clock"] = gm[-1] if gm else None
     result["mod"] = st
+    # Юниты суб-фракции у ПРОТИВНИКА: игра пишет в лог перекраску текстур чужих команд
+    # ("...units/sf_x/x.png team:N"); своя команда (0) и нейтральные маркеры не в счёт.
+    enemy_sf = sorted({m.group(1) for m in re.finditer(r"units/(sf_[a-z0-9_]+)/[^ ]+\.png team:(-?\d+)", txt)
+                       if m.group(2) != "0" and not m.group(1).startswith("sf_pool_marker")})
+    result["enemy_subfaction_units"] = enemy_sf
+    if enemy_sf:
+        print("[match] ВНИМАНИЕ: у противника есть юниты суб-фракции: " + ", ".join(enemy_sf), flush=True)
     json.dump({"result": result, "telemetry": tele}, open(os.path.join(out, "result.json"), "w"),
               ensure_ascii=False, indent=1)
     if not a.keep:
