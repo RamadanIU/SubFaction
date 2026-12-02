@@ -109,11 +109,29 @@ def set_pref(name, value):
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
 
+def enable_mod_pref():
+    """Убирает запись SubFaction из modSettings: иначе после неудачной загрузки мод остаётся выключенным."""
+    path = os.path.join(GAME, "preferences.ini")
+    if not os.path.exists(path):
+        return
+    lines = open(path, encoding="utf-8").read().splitlines()
+    for i, ln in enumerate(lines):
+        if ln.startswith("modSettings:"):
+            items = [x for x in ln[len("modSettings:"):].split(",") if x and not x.startswith("SubFaction|")]
+            lines[i] = "modSettings:" + ",".join(items)
+        # стенд закрывает игру через kill; после нескольких "аварийных" выходов
+        # игра включает защитный режим и отключает моды — сбрасываем счётчики
+        elif ln.startswith("numLoadsSinceRunningGameOrNormalExit:") or ln.startswith("numIncompleteLoadAttempts:"):
+            lines[i] = ln.split(":")[0] + ":0"
+    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+
+
 def launch(logpath, install=True):
     if install:
         subprocess.run(["bash", os.path.join(REPO, "tools", "install_mod.sh")], check=True)
     ensure_xvfb()
     kill_game()
+    enable_mod_pref()
     logf = open(logpath, "w")
     subprocess.Popen(["sh", "./run.sh"], cwd=GAME, env=env(), stdout=logf, stderr=subprocess.STDOUT,
                      start_new_session=True)
@@ -230,7 +248,7 @@ def match(a):
         raise SystemExit(f"Штаб на экране не найден (ошибка шаблона {err:.1f}), см. {out}/01_start.png")
     click((cx, cy)); time.sleep(0.8)
     click(FOUNDER_BUTTON); time.sleep(0.5)
-    xdo("mousemove", 1000, 700)
+    xdo("mousemove", 520, 420)
     shot(os.path.join(out, "02_founder.png"))
     key("KP_Add", 20)
     t_start = time.time()
