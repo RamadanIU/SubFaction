@@ -23,6 +23,7 @@ UNITS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = {
     "sight": 260,             # радиус обзора юнитов в пикселях (14 клеток)
     "army_cap": 120,          # лимит армии суб-фракции
+    "army_cap_rich": 200,     # ... при запасе > 30000
     "wave": 14,               # сила группы на точке сбора для удара по слабой цели
     "wave_big": 20,          # ... для удара по базе / сильной группе врага
     "fallback_ratio": 1.25,   # отход, если сила врага рядом > своей * ratio + 1
@@ -157,7 +158,7 @@ def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfRally", 
     # Ответный огонь: в нас стреляют, а мы ни в кого -> бьём обидчика, если он в досягаемости
     r = "self.lastDamagedBy()"
     s.append(section("m1_counter", "Ответный огонь по обидчику (если он в радиусе стрельбы)",
-                     f"self.hasTakenDamage(withinSeconds=1) and not self.isAttacking() and not self.hasFlag(id=3) and {r} != null and distanceBetween(self, {r}) < {rng + 30}" + can_hit.format(r=r),
+                     f"self.hasTakenDamage(withinSeconds=1) and not self.isAttacking() and not self.hasFlag(id=3) and (numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) or {near('sfBase', 500)}) and {r} != null and distanceBetween(self, {r}) < {rng + 30}" + can_hit.format(r=r),
                      attack_ref(r)))
     # Фокус: текущая цель ещё крепкая, а рядом враг почти добит -> добиваем
     r = enemy_ref(rng)
@@ -218,7 +219,7 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
     s.append(section("t3b_counter_any", "КОНТРУДАР без разведданных -> на ближайшую позицию врага (обычно его выносная экономика)",
                      f"{free} and {none_near('sfAlarm', 600)} and {strong} and {missing('sfIntel')} and {enemy_ref_global()} != null",
                      ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 180s"]))
-    cap = CFG["army_cap"] - 8
+    cap = 100
     s.append(section("t3c_allin", "Армия у лимита -> общий штурм (не простаиваем)",
                      f"{free} and {none_near('sfAlarm', 600)} and numberOfUnitsInTeam(withTag='sfArmy', greaterThan={cap}) and {enemy_ref_global()} != null and {numberOfEnemiesClose()}",
                      ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
@@ -227,7 +228,7 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
                      SWEEP))
     er = CFG["engage_ratio"]
     s.append(section("t4_engage", "Контакт рядом: вступаем, если у базы или своих не меньше",
-                     f"{free} and {none_near('sfAlarm', 1000)} and {near('sfContact', contact_r)} and ({near('sfBase', 600)} or {own_power(300, kinds)} >= {enemy_power(contact_r)} * {er})",
+                     f"{free} and {none_near('sfAlarm', 1000)} and {near('sfContact', contact_r)} and ({near('sfBase', 600)} or numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) and {own_power(300, kinds)} >= {enemy_power(contact_r)} * {er})",
                      move_to("sfContact", kind="attackMove", rng=contact_r, reach=reach, max_time=30)))
     if cohesion_tag:
         s.append(section("t5_cohesion", "Оторвались от группы на марше -> подтянуться к тяжёлым",
@@ -415,6 +416,12 @@ def building_intel():
                                         ["spawnUnits: sf_alarm"])]
 
 
+def army_limit():
+    # гибкий лимит: обычно army_cap, при огромном запасе — до army_cap_rich (деньги должны стать силой)
+    return (f"(numberOfUnitsInTeam(withTag='sfArmy', lessThan={CFG['army_cap']}) or "
+            f"numberOfUnitsInTeam(withTag='sfArmy', lessThan={CFG['army_cap_rich']}) and self.resource(type='credits') > 30000)")
+
+
 def credits_expr(n):
     return f"self.resource(type='credits') > {n}"
 
@@ -486,7 +493,7 @@ def hq():
 
 def land_factory():
     cap = CFG["army_cap"]
-    base = f"numberOfUnitsInTeam(withTag='sfArmy', lessThan={cap})"
+    base = army_limit()
     reserve = f"({count('sfExtractor','greaterThan',1)} or {credits(700)})"  # в самом начале — деньги на экстракторы
     s = []
     s.append(section("f1_emergency", "Враг у завода -> срочно тяжёлый танк (или лёгкий, если денег мало)",
@@ -524,7 +531,7 @@ def land_factory():
 
 def air_factory():
     cap = CFG["army_cap"]
-    base = f"numberOfUnitsInTeam(withTag='sfArmy', lessThan={cap})"
+    base = army_limit()
     s = []
     s.append(section("a1_jet_aa", "Вражеская авиация -> истребители (до 8)",
                      f"self.customTimer(laterThanSeconds=14) and {base} and {exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfJetAll', lessThan=8) and {credits(480)}",
