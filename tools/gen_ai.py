@@ -379,35 +379,37 @@ def hq():
     s.append(section("income", "Доход: 4 кредита в секунду", "self.customTimer(laterThanSeconds=1)",
                      ["addResources: credits=4", "resetCustomTimer: true"]))
     # Инженеры: экономика — основа превосходства
-    s.append(section("e1_builder", "Инженер №1 сразу",
-                     f"{count('sfBuilder','lessThan',2)} and {credits(260)}",
+    s.append(section("e1_builder", "Инженеры №1-2 сразу: быстрее встают заводы и турели",
+                     f"{count('sfBuilder','lessThan',3)} and {credits(260)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    s.append(section("e2_builder", "Инженер №2: при 2+ экстракторах или запасе денег",
-                     f"{count('sfBuilder','lessThan',3)} and ({count('sfExtractor','greaterThan',1)} or {credits(1200)}) and {credits(400)}",
+    s.append(section("e2_builder", "Инженер №3: при 2+ экстракторах или запасе денег",
+                     f"{count('sfBuilder','lessThan',4)} and ({count('sfExtractor','greaterThan',1)} or {credits(1200)}) and {credits(400)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    s.append(section("e3_builder", "Инженер №3: при 5+ экстракторах или большом запасе",
-                     f"{count('sfBuilder','lessThan',4)} and ({count('sfExtractor','greaterThan',4)} or {credits(2500)}) and {credits(500)}",
+    s.append(section("e3_builder", "Инженер №4: при 5+ экстракторах или большом запасе",
+                     f"{count('sfBuilder','lessThan',5)} and ({count('sfExtractor','greaterThan',4)} or {credits(2500)}) and {credits(500)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
     # Заводы: пропускная способность производства = скорость траты денег
     land = "sfLandFactory"
+    site_land = "numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1)"
+    site_air = "numberOfUnitsInTeam(withTag='sfSiteAir', lessThan=1)"
     s.append(section("p1_land", "Танковый завод №1 — сразу после штаба (защита от раннего раша)",
-                     f"numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1) and {count(land,'lessThan',1)} and {credits(620)}",
-                     ["spawnUnits: sf_site_land(offsetY=110, offsetRandomX=25)"]))
-    s.append(section("p2_land", "Танковый завод №2 — при 2 экстракторах или запасе",
-                     f"numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1) and {count(land,'lessThan',2)} and {count(land,'greaterThan',0)} and ({count('sfExtractor','greaterThan',1)} or {credits(1400)}) and {credits(650)}",
-                     ["spawnUnits: sf_site_land(offsetX=-120, offsetRandomY=30)"]))
-    s.append(section("p3_air", "Авиазавод — при 4 экстракторах или большом запасе",
-                     f"numberOfUnitsInTeam(withTag='sfSiteAir', lessThan=1) and {count('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} or {credits(2200)}) and {credits(750)}",
-                     ["spawnUnits: sf_site_air(offsetX=120, offsetRandomY=30)"]))
-    s.append(section("p4_land", "Танковый завод №3 — деньги копятся, значит не хватает производства",
-                     f"numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1) and {count(land,'lessThan',3)} and {count('sfAirFactory','greaterThan',0)} and {credits(2600)}",
-                     ["spawnUnits: sf_site_land(offsetY=-130, offsetRandomX=40)"]))
+                     f"{site_land} and {count(land,'lessThan',1)} and {credits(620)}",
+                     ["spawnUnits: sf_site_land(offsetY=110, offsetRandomX=60, offsetRandomY=30)"]))
+    s.append(section("p2_land", "Танковый завод №2 — сразу, как достроен первый",
+                     f"{site_land} and {count(land,'lessThan',2)} and {count(land,'greaterThan',0)} and {credits(900)}",
+                     ["spawnUnits: sf_site_land(offsetX=-130, offsetRandomX=40, offsetRandomY=90)"]))
+    s.append(section("p3_air", "Авиазавод — при 4 экстракторах или запасе",
+                     f"{site_air} and {count('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} or {credits(2000)}) and {credits(750)}",
+                     ["spawnUnits: sf_site_air(offsetX=140, offsetRandomX=60, offsetRandomY=120)"]))
+    s.append(section("p4_land", "Танковые заводы №3-5 — деньги копятся, значит не хватает производства",
+                     f"{site_land} and {count(land,'greaterThan',1)} and ({count(land,'lessThan',3)} and {credits(2400)} or {count(land,'lessThan',4)} and {credits(4000)} or {count(land,'lessThan',5)} and {credits(6000)})",
+                     ["spawnUnits: sf_site_land(offsetY=-150, offsetRandomX=170, offsetRandomY=60)"]))
     s.append(section("p5_air", "Авиазавод №2 — при очень большом запасе",
-                     f"numberOfUnitsInTeam(withTag='sfSiteAir', lessThan=1) and {count('sfAirFactory','lessThan',2)} and {count(land,'greaterThan',2)} and {credits(4000)}",
-                     ["spawnUnits: sf_site_air(offsetX=-130, offsetY=-120, offsetRandomY=30)"]))
+                     f"{site_air} and {count('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(5000)}",
+                     ["spawnUnits: sf_site_air(offsetX=-150, offsetY=-150, offsetRandomX=80, offsetRandomY=80)"]))
     # Оборона штаба: турели — сила обороны, к которой отходит армия
-    s.append(section("d1_turret", "Турель у штаба: 1 сразу после завода, до 2 при запасе",
-                     f"{count(land,'greaterThan',0)} and numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=2) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({count('sfTurret','lessThan',1)} or {credits(900)}) and {credits(450)}",
+    s.append(section("d1_turret", "Турели у штаба: 2 сразу (лучший ответ на ранний раш), 3-я при запасе",
+                     f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=3) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({count('sfTurret','lessThan',2)} or {credits(1200)}) and {credits(250)}",
                      ["spawnUnits: sf_site_turret(offsetY=-85, offsetRandomX=90)"]))
     s.append(section("d2_turret", "Враг у штаба или его авиация -> до 4 турелей",
                      f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=4) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({near('sfAlarm', 700)} or {exists('sfAirWarn')} or {near('sfContact', 700)}) and {credits(350)}",
@@ -443,6 +445,13 @@ def land_factory():
     s.append(section("f7_light", "Лёгкие танки — если тяжёлых больше",
                      f"self.customTimer(laterThanSeconds=8) and {base} and {calm} and numberOfUnitsInTeam(withTag='sfHeavy') > numberOfUnitsInTeam(withTag='sfLight') and {credits(240)} and {reserve}",
                      ["addResources: credits=-230", "produceUnits: sf_lighttank", "resetCustomTimer: true"]))
+    rich = f"{credits(2500)} and self.queueSize(lessThan=3) and {base}"
+    s.append(section("f8_rich_heavy", "Запас > 2500 -> очередь без пауз: тяжёлые",
+                     f"self.customTimer(laterThanSeconds=2) and {rich} and numberOfUnitsInTeam(withTag='sfHeavy') <= numberOfUnitsInTeam(withTag='sfLight') + 2",
+                     ["addResources: credits=-520", "produceUnits: sf_heavytank", "resetCustomTimer: true"]))
+    s.append(section("f9_rich_light", "Запас > 2500 -> очередь без пауз: лёгкие",
+                     f"self.customTimer(laterThanSeconds=2) and {rich} and numberOfUnitsInTeam(withTag='sfHeavy') > numberOfUnitsInTeam(withTag='sfLight') + 2",
+                     ["addResources: credits=-230", "produceUnits: sf_lighttank", "resetCustomTimer: true"]))
     s += building_intel()
     return s
 
@@ -460,6 +469,9 @@ def air_factory():
     s.append(section("a3_jet", "Истребитель прикрытия: 1 на 3 вертолёта",
                      f"self.customTimer(laterThanSeconds=14) and {base} and numberOfUnitsInTeam(withTag='sfJetAll') * 3 < numberOfUnitsInTeam(withTag='sfHeli') and {credits(480)}",
                      ["addResources: credits=-450", "produceUnits: sf_jet", "resetCustomTimer: true"]))
+    s.append(section("a2b_rich", "Запас > 3000 -> вертолёты без пауз (очередь до 2)",
+                     f"self.customTimer(laterThanSeconds=3) and {base} and {credits(3000)} and self.queueSize(lessThan=2) and numberOfUnitsInTeam(withTag='sfHeli', lessThan=14)",
+                     ["addResources: credits=-380", "produceUnits: sf_helicopter", "resetCustomTimer: true"]))
     s.append(section("a4_cargo", "Транспорт для десанта — только при большом запасе",
                      f"self.customTimer(laterThanSeconds=14) and {base} and {missing('sfCargo')} and numberOfUnitsInTeam(withTag='sfInfantry', greaterThan=5) and {credits(2000)}",
                      ["addResources: credits=-300", "produceUnits: sf_cargoheli", "resetCustomTimer: true"]))
