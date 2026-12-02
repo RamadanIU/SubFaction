@@ -13,6 +13,10 @@
 self.attacking(), self.lastDamagedBy(), distanceBetween(a, b), ссылки .hp()/.maxHp()/
 .isFlying(), addWaypoint_target_fromReference, арифметика в условиях,
 self.resource(type='credits'). Нет: gameTime, sqrt/abs/min.
+
+Наземная армия — дивизии с ролями (резерв/гарнизон/поиск/удар): схема описана
+в разделе «ДИВИЗИИ». Ролевые варианты юнитов (sf_*_garrison/_patrol/_strike.ini)
+целиком генерируются отсюда из базовых .ini.
 """
 import os
 import re
@@ -31,11 +35,23 @@ CFG = {
     "base_safe": 450,         # у своей базы не отступаем (турели, ремонт)
     "repair_hp": 0.35,        # ниже этой доли HP — на ремонт
     "rotate_hp": 0.45,        # ниже — шаг назад из первой линии (если рядом есть свои)
+    # дивизии (см. «ДИВИЗИИ» ниже)
+    "div_min": 4,             # поисковая дивизия: минимум резервистов на сборном пункте
+    "div_strike_min": 6,      # ударная, пока база врага неизвестна (охота за контактами)
+    "div_strike": 10,         # ударная, обычный размер
+    "div_max": 15,            # потолок: столько резервистов — дивизия уходит в любом случае
+    "patrol_n": 4,            # поисковых юнитов меньше -> формируем поисковую дивизию
+    "patrol_n_big": 9,        # ... при армии 30+ — вторая
+    "post_full": 4,           # гарнизон поста: >= 4 укомплектован, < 3 нужен
+    "strike_power": 16,       # сила ударной дивизии (сумма POWER) для штурма базы / крупных сил
 }
 
 # Сила юнитов для оценки соотношения сил (лёгкий танк = 1)
+# (ПВО по земле не стреляет, но принимает огонь на себя — небольшой вес)
 POWER = [("sfLight", 1.0), ("sfHeavy", 2.6), ("sfInfantry", 0.35), ("sfHeli", 1.4),
-         ("sfJetAll", 1.2), ("sfTurret", 2.0), ("sfFrigate", 3.0), ("sfBoat", 0.9)]
+         ("sfJetAll", 1.2), ("sfTurret", 2.0), ("sfFrigate", 3.0), ("sfBoat", 0.9), ("sfAA", 0.4)]
+GROUND_KINDS = ["sfLight", "sfHeavy", "sfInfantry", "sfAA", "sfTurret", "sfHeli"]
+AIR_KINDS = ["sfHeli", "sfJetAll"]
 
 
 def own_power(r, kinds=None):
@@ -78,28 +94,19 @@ def enemy_ref_global():
     return "nearestUnit(relation='enemy', withinRange=900)"
 
 
-SWEEP = ["addWaypoint_type: attackMove", "addWaypoint_position_offsetFromSelf: 0,0",
-         "addWaypoint_position_randomOffsetFromSelf: 1600,1600", "addWaypoint_maxTime: 60s"]
-
-
-def numberOfEnemiesClose():
-    # в бою не срываемся со своей позиции
-    return "numberOfUnitsInEnemyTeam(withinRange=300, lessThan=1)"
-
-
 def section(name, comment, trigger, body):
     lines = [f"# {comment}", f"[hiddenAction_{name}]", f"autoTrigger: if {trigger}"]
     lines += body
     return "\n".join(lines) + "\n"
 
 
-def move_to(tag, kind="move", rng=9000, reach=True, max_time=None, clear=False):
+def move_to(tag, kind="move", rng=9000, reach=True, max_time=None, clear=False, team="own"):
     b = []
     if clear:
         b.append("clearAllWaypoints: true")
     b += [f"addWaypoint_type: {kind}",
           f"addWaypoint_target_nearestUnit_tagged: {tag}",
-          "addWaypoint_target_nearestUnit_team: own",
+          f"addWaypoint_target_nearestUnit_team: {team}",
           f"addWaypoint_target_nearestUnit_maxRange: {rng}"]
     if reach is not None:
         b.append(f"addWaypoint_target_mapMustBeReachable: {'true' if reach else 'false'}")
@@ -150,14 +157,15 @@ def repair_blocks(max_hp, heal, repair_tag="sfRepair", reach=True):
     return s
 
 
-def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfRally", reach=True):
-    """Микроконтроль одиночного юнита."""
+def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfBase", reach=True):
+    """Микроконтроль одиночного юнита. aa/ground — по кому юнит МОЖЕТ стрелять
+    (у каждого юнита один тип атаки: цели другого типа не выбираем)."""
     s = []
     can_hit = "" if (aa and ground) else (f" and not {{r}}.isFlying()" if ground else f" and {{r}}.isFlying()")
     hp_rot = int(max_hp * CFG["rotate_hp"])
     # Ответный огонь: в нас стреляют, а мы ни в кого -> бьём обидчика, если он в досягаемости
     r = "self.lastDamagedBy()"
-    s.append(section("m1_counter", "Ответный огонь по обидчику (если он в радиусе стрельбы)",
+    s.append(section("m1_counter", "Ответный огонь по обидчику (если он в радиусе стрельбы и нам по зубам)",
                      f"self.hasTakenDamage(withinSeconds=1) and not self.isAttacking() and not self.hasFlag(id=3) and (numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) or {near('sfBase', 500)}) and {r} != null and distanceBetween(self, {r}) < {rng + 30}" + can_hit.format(r=r),
                      attack_ref(r)))
     # Фокус: текущая цель ещё крепкая, а рядом враг почти добит -> добиваем
@@ -178,31 +186,28 @@ def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfRally", 
     return s
 
 
-def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact_r=450, wave=None, wave_big=None, garrison=False):
-    """Тактика группы: отход при перевесе врага, защита, бой, волны, сбор."""
-    # сила для решения о волне: только бойцы, без турелей и авиации у штаба
+def naval_tactics(kinds, rally, reach=True, cohesion_tag=None, contact_r=450, wave=None, wave_big=None):
+    """Тактика флота (фрегаты): отход при перевесе врага, защита, бой, волны, сбор у верфи."""
     wk = [k for k in kinds if k not in ("sfTurret", "sfHeli", "sfJetAll")]
     wave = wave or CFG["wave"]
     wave_big = wave_big or CFG["wave_big"]
     free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7)"
     s = []
     fr = CFG["fallback_ratio"]
-    # УДАРНАЯ ГРУППА (флаг 7): армия большая -> бойцы на сборе уходят в штурм и не отвлекаются на оборону
     army = "numberOfUnitsInTeam(withTag='sfArmy')"
-    garrison_guard = "self.hp(lessThan=0) and" if garrison else ""   # гарнизон в штурм не идёт
-    s.append(section("t0_assault_join", "Армия большая (28+, или 20+ при запасе денег) -> бойцы на сборе становятся ударной группой",
-                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {garrison_guard} numberOfUnitsInTeam(withTag='sfDanger', lessThan=1) and {near(rally, 450)} and ({army} > 28 or {army} > 20 and {credits_expr(6000)}) and {own_power(450, wk)} >= {wave_big}",
+    s.append(section("t0_assault_join", "Армия большая -> корабли у верфи становятся ударной группой",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and numberOfUnitsInTeam(withTag='sfDanger', lessThan=1) and {near(rally, 450)} and ({army} > 28 or {army} > 20 and {credits_expr(6000)}) and {own_power(450, wk)} >= {wave_big}",
                      ["addResources: setFlag=7", "clearAllWaypoints: true"]))
-    s.append(section("t0_recall", "БАЗА В ОПАСНОСТИ -> ударная группа возвращается (враг попадёт в клещи: турели спереди, мы с тыла)",
+    s.append(section("t0_recall", "БАЗА В ОПАСНОСТИ -> ударная группа возвращается",
                      f"self.hasFlag(id=7) and numberOfUnitsInTeam(withTag='sfDanger', greaterThan=0) and not self.hasFlag(id=3)",
                      ["addResources: unsetFlag=7"] + move_to("sfDanger", kind="attackMove", reach=reach, clear=True)))
     s.append(section("t0_assault_base", "Ударная группа: на базу врага",
                      f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {exists('sfIntel')}",
                      move_to("sfIntel", kind="attackMove", reach=reach, max_time=120)))
-    s.append(section("t0_assault_hunt", "Ударная группа: базы не знаем -> к ближайшей позиции врага, и дальше",
+    s.append(section("t0_assault_hunt", "Ударная группа: базы не знаем -> к ближайшей позиции врага",
                      f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {missing('sfIntel')} and {enemy_ref_global()} != null",
                      ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
-    s.append(section("t1_fallback", "Враг рядом сильнее -> отход к точке сбора (под турели и ремонт), не кормим его по одному",
+    s.append(section("t1_fallback", "Враг рядом сильнее -> отход к верфи",
                      f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, kinds)} * {fr} + 1",
                      ["addResources: setFlag=4, unsetFlag=7"] + move_to(rally, reach=reach, clear=True)))
     s.append(section("t2_fallback_end", "Оторвались или дошли до своих -> отход окончен",
@@ -211,96 +216,347 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
     s.append(section("t3_defend", "Атакована своя постройка -> на защиту",
                      f"{free} and {near('sfAlarm', 1000)}",
                      move_to("sfAlarm", kind="attackMove", rng=1000, reach=reach, max_time=40)))
-    # НАСТУПЛЕНИЕ. Отбили атаку и сильны -> контрудар, не дожидаясь, пока стихнут одиночки
-    strong = f"{near(rally, 450)} and {own_power(450, wk)} >= {wave_big} and {enemy_power(500)} * 3 < {own_power(450, wk)}"
-    s.append(section("t3a_counter_base", "КОНТРУДАР: мы сильны, враг у базы разбит -> на базу врага",
-                     f"{free} and {none_near('sfAlarm', 600)} and {strong} and {exists('sfIntel')}",
-                     move_to("sfIntel", kind="attackMove", reach=reach, max_time=180)))
-    s.append(section("t3b_counter_any", "КОНТРУДАР без разведданных -> на ближайшую позицию врага (обычно его выносная экономика)",
-                     f"{free} and {none_near('sfAlarm', 600)} and {strong} and {missing('sfIntel')} and {enemy_ref_global()} != null",
-                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 180s"]))
-    cap = 100
-    s.append(section("t3c_allin", "Армия у лимита -> общий штурм (не простаиваем)",
-                     f"{free} and {none_near('sfAlarm', 600)} and numberOfUnitsInTeam(withTag='sfArmy', greaterThan={cap}) and {enemy_ref_global()} != null and {numberOfEnemiesClose()}",
-                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
-    s.append(section("t0_assault_sweep", "Ударная группа: ни базы, ни врагов рядом -> прочёсывание (находим врага, метки покажут базу)",
-                     f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {missing('sfIntel')} and {enemy_ref_global()} == null",
-                     SWEEP))
     er = CFG["engage_ratio"]
     s.append(section("t4_engage", "Контакт рядом: вступаем, если у базы или своих не меньше",
-                     f"{free} and {none_near('sfAlarm', 1000)} and {near('sfContact', contact_r)} and ({near('sfBase', 600)} or numberOfUnitsInTeam(withTag='sfArmy', greaterThan=11) and {own_power(300, kinds)} >= {enemy_power(contact_r)} * {er})",
+                     f"{free} and {none_near('sfAlarm', 1000)} and {near('sfContact', contact_r)} and ({near('sfBase', 600)} or {own_power(300, kinds)} >= {enemy_power(contact_r)} * {er})",
                      move_to("sfContact", kind="attackMove", rng=contact_r, reach=reach, max_time=30)))
     if cohesion_tag:
-        s.append(section("t5_cohesion", "Оторвались от группы на марше -> подтянуться к тяжёлым",
+        s.append(section("t5_cohesion", "Оторвались от группы на марше -> подтянуться",
                          f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and numberOfUnitsInEnemyTeam(withinRange=320, lessThan=1) and {own_power(160, kinds)} < 2.5 and {near(cohesion_tag, 600)} and {none_near(rally, 400)}",
                          move_to(cohesion_tag, reach=reach, rng=600, max_time=3, clear=True)))
     at_rally = f"{free} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', contact_r)} and {near(rally, 350)}"
-    s.append(section("t6_wave_weak", f"ВОЛНА: на сборе сила >= {wave} -> удар по слабой цели",
+    s.append(section("t6_wave_weak", f"ВОЛНА: у верфи сила >= {wave} -> удар по слабой цели",
                      f"{at_rally} and {exists('sfContactWeak')} and {own_power(400, wk)} >= {wave}",
                      move_to("sfContactWeak", kind="attackMove", reach=reach, max_time=150)))
-    s.append(section("t7_wave_base", f"ВОЛНА: на сборе сила >= {wave_big} -> удар по базе врага",
+    s.append(section("t7_wave_base", f"ВОЛНА: у верфи сила >= {wave_big} -> удар по базе врага",
                      f"{at_rally} and {exists('sfIntel')} and {own_power(400, wk)} >= {wave_big}",
                      move_to("sfIntel", kind="attackMove", reach=reach, max_time=180)))
-    s.append(section("t8_wave_big", f"ВОЛНА: на сборе сила >= {wave_big} -> удар по крупной группе",
-                     f"{at_rally} and {exists('sfContactBig')} and {own_power(400, wk)} >= {wave_big}",
-                     move_to("sfContactBig", kind="attackMove", reach=reach, max_time=150)))
-    s.append(section("t9_push", "Развитие наступления: группа цела -> к следующей цели (база в приоритете)",
-                     f"{free} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', contact_r)} and {none_near(rally, 350)} and {own_power(350, wk)} >= 5 and {exists('sfIntel')}",
-                     move_to("sfIntel", kind="attackMove", reach=reach, max_time=150)))
-    s.append(section("t10_push2", "Развитие наступления к ближайшему контакту",
-                     f"{free} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', contact_r)} and {none_near(rally, 350)} and {own_power(350, wk)} >= 5 and {missing('sfIntel')} and {exists('sfContact')}",
-                     move_to("sfContact", kind="attackMove", reach=reach, max_time=120)))
-    s.append(section("t10b_hunt", "Группа сильна, целей рядом нет -> к следующей позиции врага",
-                     f"{free} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', contact_r)} and {none_near(rally, 350)} and {own_power(350, wk)} >= 8 and {missing('sfIntel')} and {missing('sfContact')} and {enemy_ref_global()} != null",
-                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 150s"]))
-    s.append(section("t11_regroup", "Нет задачи -> на точку сбора",
+    s.append(section("t11_regroup", "Нет задачи -> к верфи",
                      f"{free} and {none_near('sfAlarm', 1000)} and {none_near('sfContact', contact_r)} and {none_near(rally, 300)} and {exists(rally)}",
                      move_to(rally, reach=reach)))
-    s.append(section("t12_sweep", "Армия на пределе, врага не видно -> прочёсывание",
-                     f"{at_rally} and {missing('sfContact')} and {missing('sfIntel')} and numberOfUnitsInTeam(withTag='sfArmy', greaterThan={CFG['army_cap'] - 6})",
-                     ["addWaypoint_type: attackMove", "addWaypoint_position_offsetFromSelf: 0,0",
-                      "addWaypoint_position_randomOffsetFromSelf: 1200,1200", "addWaypoint_maxTime: 60s"]))
     return s
 
 
-# ============================ ЮНИТЫ ============================
+# ============================ ДИВИЗИИ (наземная армия) ============================
+#
+# В RW нет объектов «отряд» и памяти юнита, поэтому:
+#  * РОЛЬ юнита хранится в его ТИПЕ. Для каждого наземного типа генерируются ролевые
+#    варианты (sf_heavytank_strike и т.п.: те же характеристики из базового .ini, другие
+#    теги и ИИ). Смена роли — convertTo. Так роли можно СЧИТАТЬ: numberOfUnitsInTeam(
+#    withTag='sfStrikeHeavy', withinRange=...) — сила своей дивизии рядом.
+#  * СОСТОЯНИЯ — флаги: 2 разведчик, 3 ремонт, 4 отход, 7 отозван на защиту базы (sfDanger).
+#  * ОБЩИЕ ЦЕЛИ — невидимые метки. Все юниты дивизии стоят рядом, поэтому «ближайшая
+#    метка» у них одна и та же — дивизия идёт вместе, а не разбредается.
+#
+# Роли (тег роли + тег роль+вид: sfStrike, sfStrikeHeavy, sfStrikeLight, sfStrikeInf, sfStrikeAA):
+#  РЕЗЕРВ (базовый тип, sfReserve) — новые юниты. Собираются на сборном пункте СВОЕГО
+#    завода (метка sf_muster; общей точки сбора у штаба больше нет), обороняют базу рядом
+#    и формируют дивизии.
+#  ГАРНИЗОН (sfGarrison) — защита штаба и аванпостов. У каждой базы — метка-пост
+#    (sf_post_need «нужен гарнизон» / sf_post «укомплектован»; пост ставит любой наземный
+#    юнит, оказавшийся у штаба/аванпоста/строящейся точки экспансии sfPoint без поста). Резервисты переходят в гарнизон
+#    поодиночке: пехота, тяжёлые (с 10+ армии), ПВО (при угрозе с воздуха), пока есть
+#    sf_post_need и гарнизон < 5 на базу. Гарнизон стоит у поста, бьёт врага у базы.
+#  ПОИСК (sfPatrol) — 4-6 быстрых (лёгкие, тяжёлый, ПВО; без пехоты). 1 дивизия,
+#    2 при армии 30+. Цикл: ближайшее свободное месторождение sfPoolFree (расчистка
+#    пути инженерам) -> ближайшая строящаяся точка экспансии sfPoint (прикрыть, поставить
+#    пост) -> точка разведки sf_explore -> месторождение... Бьёт слабые
+#    цели, отмечает базы врага (sf_intel), первой идёт на тревогу.
+#  УДАР (sfStrike) — 6-15 смешанных. База врага (sfIntel) или крупные силы — только при
+#    силе дивизии >= strike_power; иначе слабые цели; если и их нет — дивизия ждёт на
+#    сборном пункте следующую (так получаются ВОЛНЫ из 1-2 дивизий, а не ком и не
+#    поодиночке). Целей не знаем -> поиск (ближайший враг, затем sf_explore).
+#  ФОРМИРОВАНИЕ: резервист на сборном пункте ставит метку-приказ sf_order_patrol /
+#    sf_order_strike (живёт 3 с); ВСЕ резервисты рядом с приказом разом меняют роль.
+#    (Если бы каждый решал сам по счётчику, счётчик падал бы от первых же конверсий.)
+#    Поиск: резерв >= 4, из них 2+ лёгких. Удар: резерв >= 10 (>= 6, пока база врага
+#    неизвестна); при угрозе с воздуха — только с ПВО в составе; резерв >= 15 — уходит
+#    в любом случае (верхняя граница дивизии).
+#  РОСПУСК: поредевшая дивизия (< 3 своей роли рядом; ПВО без танков) возвращается к
+#    базе и снова становится резервом — вливается в следующую дивизию.
+#  ПВО (sf_aatank) в дивизии не воюет с землёй: держится за тяжёлым (или лёгким) танком
+#    своей дивизии (waypoint guard), под огнём наземных без своих танков рядом — отход.
 
-GROUND_KINDS = ["sfLight", "sfHeavy", "sfInfantry", "sfTurret", "sfHeli"]
-AIR_KINDS = ["sfHeli", "sfJetAll"]
+ROLE_TAG = {"garrison": "sfGarrison", "patrol": "sfPatrol", "strike": "sfStrike"}
+ROLE_LABEL = {"garrison": "гарнизон", "patrol": "поиск", "strike": "удар"}
+GROUND = {
+    "sf_lighttank": dict(kind="Light", hp=150, rng=175, heal=4, kite=True, rotate=True, roles=("patrol", "strike")),
+    "sf_heavytank": dict(kind="Heavy", hp=475, rng=205, heal=12, kite=True, rotate=True, roles=("garrison", "patrol", "strike")),
+    "sf_infantry": dict(kind="Inf", hp=40, rng=135, heal=2, kite=False, rotate=False, roles=("garrison", "strike")),
+    "sf_aatank": dict(kind="AA", hp=140, rng=230, heal=4, kite=False, rotate=False, roles=("garrison", "patrol", "strike")),
+}
+ROLE_TAGS_ALL = {"sfReserve"} | {t + k for t in ROLE_TAG.values() for k in ("", "Light", "Heavy", "Inf", "AA")}
+DIV_POWER = {"Heavy": 2.6, "Light": 1.0, "Inf": 0.35, "AA": 0.4}
+FREE = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
 
 
-def ground_unit(max_hp, rng, aa, heal, kite, rotate, extra=(), garrison=False):
-    s = []
-    s += intel_blocks(CFG["sight"])
-    s += repair_blocks(max_hp, heal)
-    s += micro_blocks(rng, max_hp, aa=aa, ground=True, kite=kite, rotate=rotate, kinds=GROUND_KINDS)
-    s += tactic_blocks(GROUND_KINDS, cohesion_tag=None if "heavy" in extra else "sfHeavy", garrison=garrison)
+def role_power(rt, r):
+    """Сила своей дивизии (юниты той же роли) в радиусе r."""
+    return "(" + " + ".join(f"numberOfUnitsInTeam(withTag='{rt}{k}', withinRange={r}) * {w}" for k, w in DIV_POWER.items()) + ")"
+
+
+def bases_n():
+    # что охраняет гарнизон: штаб, аванпосты и строящиеся точки экспансии (sfPoint)
+    return "(numberOfUnitsInTeam(withTag='sfHQ') + numberOfUnitsInTeam(withTag='sfOutpost') + numberOfUnitsInTeam(withTag='sfPoint'))"
+
+
+def ground_common(p):
+    aa = p["kind"] == "AA"
+    s = intel_blocks(CFG["sight"])
+    s.append(section("pp_post", "У штаба/аванпоста/точки экспансии нет поста гарнизона -> поставить пост (метку «нужен гарнизон»)",
+                     f"({near('sfHQ', 220)} or {near('sfOutpost', 220)} or {near('sfPoint', 220)}) and {none_near('sfPost', 400)}",
+                     ["spawnUnits: sf_post_need"]))
+    s += repair_blocks(p["hp"], p["heal"])
+    s += micro_blocks(p["rng"], p["hp"], aa=aa, ground=not aa, kite=p["kite"], rotate=p["rotate"], kinds=GROUND_KINDS)
     return s
 
 
-def light_tank():
-    s = ground_unit(150, 175, aa=False, heal=4, kite=True, rotate=True)
-    s.append(section("s0_scout", "Нет данных о базе врага и нет разведчика -> один лёгкий танк уходит в разведку",
-                     f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {near('sfRally', 400)} and {missing('sfIntel')} and {missing('sfScoutGround')} and numberOfUnitsInTeam(withTag='sfGround', greaterThan=1)",
-                     ["convertTo: sf_scout"]))
+def explore_blocks(cond):
+    """Поиск: общая точка разведки sf_explore (случайная, до ~1000 от группы: движок не
+    считает юниты в радиусе > 1000), одна на дивизию."""
+    return [section("x1_explore_new", "Целей нет -> новая точка разведки",
+                    f"{FREE} and {cond} and {none_near('sfExplore', 1000)}",
+                    ["spawnUnits: sf_explore(offsetRandomX=700, offsetRandomY=700)"]),
+            section("x2_explore_go", "Целей нет -> к точке разведки (вся дивизия к одной метке)",
+                    f"{FREE} and {cond} and {near('sfExplore', 1000)}",
+                    move_to("sfExplore", kind="attackMove", rng=1000, max_time=45))]
+
+
+def reserve_unit(unit, p):
+    """Базовый тип = РЕЗЕРВ: сборный пункт, оборона дома, формирование дивизий."""
+    k = p["kind"]
+    aa = k == "AA"
+    s = ground_common(p)
+    if aa:
+        s.append(section("v3_air", "Авиация врага рядом -> на перехват", f"{FREE} and {near('sfAirWarn', 900)}",
+                         move_to("sfAirWarn", kind="attackMove", rng=900, max_time=20)))
+    else:
+        s.append(section("v1_danger", "База в опасности -> резерв на защиту",
+                         f"{FREE} and {near('sfDanger', 1000)} and {none_near('sfDanger', 300)}",
+                         move_to("sfDanger", kind="attackMove", rng=1000, max_time=30)))
+        s.append(section("v2_alarm", "Атакована постройка рядом -> резерв на защиту", f"{FREE} and {near('sfAlarm', 900)}",
+                         move_to("sfAlarm", kind="attackMove", rng=900, max_time=30)))
+        s.append(section("v3_engage", "Враг у базы -> бить (резерв дерётся только дома)",
+                         f"{FREE} and {near('sfContact', 450)} and {near('sfBase', 600)}",
+                         move_to("sfContact", kind="attackMove", rng=450, max_time=20)))
+    s.append(section("v4_muster", "Нет задачи -> на сборный пункт своего завода (общей точки сбора нет)",
+                     f"{FREE} and {none_near('sfMuster', 220)} and {exists('sfMuster')}",
+                     move_to("sfMuster", max_time=60)))
+    s.append(section("v4b_home", "Заводов нет -> к ближайшей базе",
+                     f"{FREE} and {missing('sfMuster')} and {none_near('sfBase', 300)} and {exists('sfBase')}",
+                     move_to("sfBase", max_time=60)))
+    at_muster = near("sfMuster", 250)
+    no_order = none_near("sfOrder", 400)
+    # --- гарнизон: поодиночке ---
+    if "garrison" in p["roles"]:
+        gate = {"Inf": f"numberOfUnitsInTeam(withTag='sfGarrisonInf') < {bases_n()} * 3",
+                "Heavy": f"numberOfUnitsInTeam(withTag='sfArmy', greaterThan=10) and numberOfUnitsInTeam(withTag='sfGarrisonHeavy') < {bases_n()} * 2",
+                "AA": f"{exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfGarrisonAA') < {bases_n()}"}[k]
+        s.append(section("o1_garrison", "Базе нужен гарнизон -> в гарнизон (по одному, до 5 на базу)",
+                         f"not self.hasFlag(id=3) and {at_muster} and {no_order} and {exists('sfPostNeed')} and numberOfUnitsInTeam(withTag='sfGarrison') < {bases_n()} * 5 and {gate}",
+                         ["clearAllWaypoints: true", f"convertTo: {unit}_garrison"]))
+    # --- приказы: вся группа разом ---
+    if "patrol" in p["roles"]:
+        s.append(section("o2_patrol", "Приказ «поиск» рядом -> в поисковую дивизию",
+                         f"not self.hasFlag(id=3) and {near('sfOrderPatrol', 280)}",
+                         ["clearAllWaypoints: true", "addResources: unsetFlag=4, unsetFlag=7", f"convertTo: {unit}_patrol"]))
+    if "strike" in p["roles"]:
+        s.append(section("o3_strike", "Приказ «удар» рядом -> в ударную дивизию",
+                         f"not self.hasFlag(id=3) and {near('sfOrderStrike', 280)} and {none_near('sfOrderPatrol', 400)}",
+                         ["clearAllWaypoints: true", "addResources: unsetFlag=4, unsetFlag=7", f"convertTo: {unit}_strike"]))
+    R = "numberOfUnitsInTeam(withTag='sfReserve', withinRange=250)"
+    calm = "numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1)"
+    ready = f"not self.hasFlag(id=3) and {at_muster} and {no_order} and {calm}"
+    pn, pb = CFG["patrol_n"], CFG["patrol_n_big"]
+    lights = "numberOfUnitsInTeam(withTag='sfLight', withinRange=250, greaterThan=1)"
+    patrol_need = (f"(numberOfUnitsInTeam(withTag='sfPatrol', lessThan={pn}) or numberOfUnitsInTeam(withTag='sfPatrol', lessThan={pb}) "
+                   f"and numberOfUnitsInTeam(withTag='sfArmy', greaterThan=30)) and {lights}")
+    # отрицание patrol_need (раскрыто вручную): приказы «поиск» и «удар» не появляются одновременно
+    no_patrol_need = (f"(numberOfUnitsInTeam(withTag='sfPatrol', greaterThan={pn - 1}) and (numberOfUnitsInTeam(withTag='sfPatrol', greaterThan={pb - 1}) "
+                      f"or numberOfUnitsInTeam(withTag='sfArmy', lessThan=31)) or numberOfUnitsInTeam(withTag='sfLight', withinRange=250, lessThan=2))")
+    aa_ok = f"({missing('sfAirWarn')} or {near('sfAA', 250)} or {R} >= 8)"
+    s.append(section("o4_call_patrol", f"Сборный пункт: резерв >= {CFG['div_min']}, 2+ лёгких, поисковых мало -> приказ «поиск»",
+                     f"{ready} and {patrol_need} and {R} >= {CFG['div_min']} and {aa_ok}",
+                     ["spawnUnits: sf_order_patrol"]))
+    aa_ok = f"({missing('sfAirWarn')} or {near('sfAA', 250)})"
+    dm, ds, dx = CFG["div_strike_min"], CFG["div_strike"], CFG["div_max"]
+    s.append(section("o5_call_strike", f"Сборный пункт: резерв >= {ds} (>= {dm}, пока база врага неизвестна; >= {dx} — в любом случае) -> приказ «удар»",
+                     f"{ready} and {no_patrol_need} and ({R} >= {dx} or {R} >= {ds} and {aa_ok} or {R} >= {dm} and {missing('sfIntel')} and {aa_ok})",
+                     ["spawnUnits: sf_order_strike"]))
+    if k == "Light":
+        s.append(section("s0_scout", "Нет данных о базе врага и нет разведчика -> один лёгкий танк уходит в разведку",
+                         f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {near('sfMuster', 400)} and {missing('sfIntel')} and {missing('sfScoutGround')} and numberOfUnitsInTeam(withTag='sfGround', greaterThan=1) and {none_near('sfOrder', 400)}",
+                         ["convertTo: sf_scout"]))
+    if k == "Inf":
+        s.append(section("g8_board", "Десант: садимся в транспорт на сборном пункте",
+                         f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfMuster', 400)} and {near('sfCargo', 350)}",
+                         ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfCargo",
+                          "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 350",
+                          "addWaypoint_maxTime: 20s"]))
     return s
 
 
-def heavy_tank():
-    return ground_unit(475, 205, aa=False, heal=12, kite=True, rotate=True, extra=("heavy",))
-
-
-def infantry():
-    s = ground_unit(40, 135, aa=False, heal=2, kite=False, rotate=False, garrison=True)
-    s.append(section("g8_board", "Десант: садимся в транспорт на базе (когда армия не собрана для волны)",
-                     f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfRally', 400)} and {near('sfCargo', 350)}",
-                     ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfCargo",
-                      "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 350",
-                      "addWaypoint_maxTime: 20s"]))
+def garrison_unit(unit, p):
+    aa = p["kind"] == "AA"
+    s = ground_common(p)
+    s.append(section("g1_post", "Не у поста -> к базе, которой нужен гарнизон",
+                     f"{FREE} and {none_near('sfPost', 220)} and {exists('sfPostNeed')}",
+                     move_to("sfPostNeed", max_time=90)))
+    s.append(section("g2_post", "Не у поста, всем хватает -> к ближайшему посту",
+                     f"{FREE} and {none_near('sfPost', 220)} and {missing('sfPostNeed')} and {exists('sfPost')}",
+                     move_to("sfPost", max_time=90)))
+    s.append(section("g3_nobase", "Постов (баз) не осталось -> обратно в резерв",
+                     f"not self.hasFlag(id=3) and {missing('sfPost')}",
+                     ["clearAllWaypoints: true", f"convertTo: {unit}"]))
+    if aa:
+        s.append(section("g5_air", "Авиация врага у базы -> перехват", f"{FREE} and {near('sfAirWarn', 600)}",
+                         move_to("sfAirWarn", kind="attackMove", rng=600, max_time=15)))
+    else:
+        s.append(section("g4_alarm", "Атакована постройка базы -> на защиту", f"{FREE} and {near('sfAlarm', 600)}",
+                         move_to("sfAlarm", kind="attackMove", rng=600, max_time=20)))
+        s.append(section("g5_engage", "Враг у поста -> бить (недалеко: потом назад к посту)",
+                         f"{FREE} and {near('sfContact', 450)} and {near('sfPost', 300)}",
+                         move_to("sfContact", kind="attackMove", rng=450, max_time=15)))
     return s
 
 
-def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=150, heal=4, kind="move"):
+def division_unit(unit, p, role):
+    """Поисковая или ударная дивизия."""
+    k = p["kind"]
+    aa = k == "AA"
+    rt = ROLE_TAG[role]
+    s = ground_common(p)
+    no_order = none_near("sfOrder", 400)
+    fr, er = CFG["fallback_ratio"], CFG["engage_ratio"]
+    if not aa:
+        s.append(section("d0_recall", "БАЗА В ОПАСНОСТИ -> дивизия возвращается (враг попадёт в клещи)",
+                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {exists('sfDanger')} and {none_near('sfDanger', 600)}",
+                         ["addResources: setFlag=7"] + move_to("sfDanger", kind="attackMove", clear=True)))
+        s.append(section("d0_recall_end", "Дошли до базы или угроза снята -> отзыв окончен",
+                         f"self.hasFlag(id=7) and ({missing('sfDanger')} or {near('sfDanger', 600)})",
+                         ["addResources: unsetFlag=7"]))
+    s.append(section("d1_fallback", "Враг рядом сильнее -> отход к ближайшей базе (турели, гарнизон, ремонт)",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, GROUND_KINDS)} * {fr} + 1",
+                     ["addResources: setFlag=4"] + move_to("sfBase", clear=True)))
+    s.append(section("d2_fallback_end", "Дошли до базы или оторвались -> отход окончен",
+                     f"self.hasFlag(id=4) and ({near('sfBase', 350)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
+                     ["addResources: unsetFlag=4"]))
+    s.append(section("d3_intel", "Видим много врагов вдали от своих баз -> отметить базу врага",
+                     f"numberOfUnitsInEnemyTeam(withinRange={CFG['sight']}, greaterThan=3) and {none_near('sfIntel', 500)} and {none_near('sfBase', 700)}",
+                     ["spawnUnits: sf_intel"]))
+    if aa:
+        # ПВО: держится за танком своей дивизии; землю не атакует; один — к базе и в резерв
+        tanks_far = f"{none_near(rt + 'Heavy', 700)} and {none_near(rt + 'Light', 700)}"
+        s.append(section("a1_guard_heavy", "Прикрывать тяжёлый танк своей дивизии (держаться рядом, не лезть вперёд)",
+                         f"{FREE} and {near(rt + 'Heavy', 700)}",
+                         ["addWaypoint_type: guard", f"addWaypoint_target_nearestUnit_tagged: {rt}Heavy",
+                          "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 700",
+                          "addWaypoint_maxTime: 15s"]))
+        s.append(section("a2_guard_light", "Тяжёлых нет -> прикрывать лёгкий танк своей дивизии",
+                         f"{FREE} and {none_near(rt + 'Heavy', 700)} and {near(rt + 'Light', 700)}",
+                         ["addWaypoint_type: guard", f"addWaypoint_target_nearestUnit_tagged: {rt}Light",
+                          "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 700",
+                          "addWaypoint_maxTime: 15s"]))
+        s.append(section("a3_ground_fire", "Бьют с земли, а своих танков рядом нет -> отход (ПВО по земле не стреляет)",
+                         f"self.hasTakenDamage(withinSeconds=1) and not self.hasFlag(id=3) and not self.hasFlag(id=4) and self.lastDamagedBy() != null and not self.lastDamagedBy().isFlying() and {none_near(rt + 'Heavy', 250)} and {none_near(rt + 'Light', 250)} and {none_near('sfBase', 400)}",
+                         ["addResources: setFlag=4"] + move_to("sfBase", clear=True)))
+        s.append(section("a4_alone", "Танков дивизии нет -> к базе",
+                         f"{FREE} and {tanks_far} and {none_near('sfBase', 400)}",
+                         move_to("sfBase", max_time=60)))
+        s.append(section("a5_disband", "Без танков у базы -> снова резерв",
+                         f"{FREE} and {tanks_far} and {near('sfBase', 400)} and {no_order}",
+                         ["clearAllWaypoints: true", f"convertTo: {unit}"]))
+        return s
+    own_n = f"numberOfUnitsInTeam(withTag='{rt}', withinRange=350, lessThan=3)"
+    s.append(section("d4_weak_home", "Дивизия поредела (< 3) -> к базе на пополнение",
+                     f"{FREE} and {own_n} and {none_near('sfBase', 400)} and {no_order}",
+                     move_to("sfBase", max_time=90)))
+    s.append(section("d5_disband", "Поредевшая дивизия у базы -> в резерв (вольётся в следующую)",
+                     f"{FREE} and {own_n} and {near('sfBase', 400)} and {no_order}",
+                     ["clearAllWaypoints: true", f"convertTo: {unit}"]))
+    alarm_r = 1000 if role == "patrol" else 800
+    s.append(section("d6_alarm", "Атакована своя постройка -> на защиту", f"{FREE} and {near('sfAlarm', alarm_r)}",
+                     move_to("sfAlarm", kind="attackMove", rng=alarm_r, max_time=40)))
+    cr = 500 if role == "patrol" else 450
+    idle = f"{FREE} and {none_near('sfAlarm', alarm_r)}"   # тревога важнее остальных задач
+    s.append(section("d7_engage", "Контакт рядом и своих не меньше -> бой",
+                     f"{idle} and {near('sfContact', cr)} and {own_power(300, GROUND_KINDS)} >= {enemy_power(cr)} * {er}",
+                     move_to("sfContact", kind="attackMove", rng=cr, max_time=30)))
+    if role == "patrol":
+        # (радиус в условиях движок ограничивает 1000; без радиуса — вся карта)
+        pool_far = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', greaterThan=0)"
+        at_pool = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=350, greaterThan=0)"
+        no_pool = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', lessThan=1)"
+        s.append(section("p1_weak", "Слабая цель (экономика врага) в 1000 -> уничтожить",
+                         f"{idle} and {near('sfContactWeak', 1000)} and numberOfUnitsInTeam(withTag='{rt}', withinRange=300, greaterThan=2)",
+                         move_to("sfContactWeak", kind="attackMove", rng=1000, max_time=60)))
+        # Маршрут по месту (памяти нет): месторождение -> строящаяся точка экспансии -> разведка -> ...
+        at_point = near("sfPoint", 400)
+        calm_route = f"{idle} and {none_near('sfContactWeak', 1000)}"
+        s.append(section("p2_pool", "К ближайшему свободному месторождению: расчистить путь инженерам",
+                         f"{calm_route} and {pool_far} and numberOfUnitsInNeutralTeam(withTag='sfPoolFree', withinRange=350, lessThan=1) and {none_near('sfPoint', 400)}",
+                         move_to("sfPoolFree", kind="attackMove", max_time=50, team="neutral")))
+        s.append(section("p3_point", "С месторождения -> к строящейся точке экспансии (прикрыть инженеров, поставить пост)",
+                         f"{calm_route} and ({at_pool} or {no_pool}) and {exists('sfPoint')} and {none_near('sfPoint', 400)}",
+                         move_to("sfPoint", kind="attackMove", max_time=60)))
+        s += explore_blocks(f"{none_near('sfAlarm', alarm_r)} and {none_near('sfContactWeak', 1000)} and ({at_point} or ({at_pool} or {no_pool}) and {missing('sfPoint')})")
+    else:
+        sp = role_power(rt, 350)
+        big = CFG["strike_power"]
+        allin = "numberOfUnitsInTeam(withTag='sfArmy', greaterThan=100)"
+        s.append(section("s1_base", f"Сила дивизии >= {big} (или армия у лимита) -> штурм базы врага",
+                         f"{idle} and {exists('sfIntel')} and ({sp} >= {big} or {allin})",
+                         move_to("sfIntel", kind="attackMove", max_time=150)))
+        s.append(section("s2_big", f"Сила дивизии >= {big} -> удар по крупным силам врага",
+                         f"{idle} and {exists('sfContactBig')} and {sp} >= {big} and {missing('sfIntel')}",
+                         move_to("sfContactBig", kind="attackMove", max_time=120)))
+        s.append(section("s3_weak", "Слабая цель -> удар",
+                         f"{idle} and {exists('sfContactWeak')} and {sp} >= 4 and ({sp} < {big} or {missing('sfIntel')} and {missing('sfContactBig')})",
+                         move_to("sfContactWeak", kind="attackMove", max_time=120)))
+        s.append(section("s4_wait", f"Для базы/крупных сил слабы, слабых целей нет -> ждать на сборном пункте следующую дивизию (волна)",
+                         f"{idle} and {sp} < {big} and {missing('sfContactWeak')} and ({exists('sfIntel')} or {exists('sfContactBig')}) and {none_near('sfMuster', 250)} and {exists('sfMuster')} and not {allin}",
+                         move_to("sfMuster", max_time=120)))
+        unknown = f"{missing('sfIntel')} and {missing('sfContact')}"
+        s.append(section("s5_hunt", "Целей не знаем -> к ближайшему врагу",
+                         f"{idle} and {unknown} and {enemy_ref_global()} != null",
+                         ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
+        s += explore_blocks(f"{none_near('sfAlarm', alarm_r)} and {unknown} and {enemy_ref_global()} == null")
+    if k in ("Light", "Inf"):
+        s.append(section("d8_cohesion", "Оторвался от дивизии на марше -> подтянуться к тяжёлым",
+                         f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and numberOfUnitsInEnemyTeam(withinRange=320, lessThan=1) and numberOfUnitsInTeam(withTag='{rt}', withinRange=160, lessThan=3) and {near(rt + 'Heavy', 700)} and {none_near('sfMuster', 300)}",
+                         move_to(rt + "Heavy", rng=700, max_time=3, clear=True)))
+    return s
+
+
+def write_role_variants(unit, p, base_tags):
+    """Ролевые варианты = копия базового .ini (без ИИ) с другим именем, тегами и ИИ."""
+    src = os.path.join(UNITS, unit, unit + ".ini")
+    body = strip_ai(open(src, encoding="utf-8").read())
+    for role in p["roles"]:
+        rt = ROLE_TAG[role]
+        name = f"{unit}_{role}"
+        text = set_core(body, "name", name)
+        text = set_core(text, "tags", ", ".join(base_tags + [rt, rt + p["kind"]]))
+        m = re.search(r"^displayText:\s*(.*)$", text, re.M)
+        if m:
+            text = set_core(text, "displayText", f"{m.group(1)} ({ROLE_LABEL[role]})")
+        secs = garrison_unit(unit, p) if role == "garrison" else division_unit(unit, p, role)
+        head = (f"# СГЕНЕРИРОВАНО tools/gen_ai.py из {unit}.ini: роль «{ROLE_LABEL[role]}».\n"
+                f"# Не править вручную: характеристики меняются в {unit}.ini, затем python3 tools/gen_ai.py\n")
+        text = head + text + "\n# ===================== ИИ (сгенерировано tools/gen_ai.py) =====================\n" + "\n".join(secs)
+        write_new(f"{unit}/{name}.ini", text)
+
+
+def write_ground(unit, p):
+    rel = f"{unit}/{unit}.ini"
+    txt = open(os.path.join(UNITS, rel), encoding="utf-8").read()
+    tags = [t.strip() for t in re.search(r"^tags:(.*)$", txt, re.M).group(1).split(",")]
+    base_tags = [t for t in tags if t and t not in ROLE_TAGS_ALL]
+    write_unit(rel, reserve_unit(unit, p), core={"tags": ", ".join(base_tags + ["sfReserve"])})
+    write_role_variants(unit, p, base_tags)
+
+
+def scout(home="sfMuster", reach=True, explore=1400, conv="sf_lighttank", max_hp=150, heal=4, kind="move"):
     s = []
     s += intel_blocks(CFG["sight"])
     s.append(section("s1_base", "Видим много врагов (база) -> отметить базу",
@@ -317,7 +573,7 @@ def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=
                      f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {missing('sfIntel')} and self.hp(greaterThan={int(max_hp*0.6)})",
                      ["addResources: unsetFlag=2", f"addWaypoint_type: {kind}", "addWaypoint_position_offsetFromSelf: 0,0",
                       f"addWaypoint_position_randomOffsetFromSelf: {explore},{explore}", "addWaypoint_maxTime: 40s"]))
-    s.append(section("s5_rejoin", "Вернулся с данными -> снова в строй",
+    s.append(section("s5_rejoin", "Вернулся с данными -> снова в строй (в резерв)",
                      f"not self.hasActiveWaypoint() and {exists('sfIntel')} and {near(home, 400)}",
                      ["addResources: unsetFlag=2", f"convertTo: {conv}"]))
     return s
@@ -344,9 +600,11 @@ def helicopter():
     s.append(section("h5_raid", "РЕЙД: звено >= 3 бьёт слабую цель (экономика врага), обходя крупные силы",
                      f"{at_home} and {exists('sfContactWeak')} and numberOfUnitsInTeam(withTag='sfHeli', withinRange=350, greaterThan=2)",
                      move_to("sfContactWeak", kind="attackMove", reach=False, max_time=120)))
-    s.append(section("h6_support", "Поддержка наступления наземной армии",
-                     f"{at_home} and {exists('sfIntel')} and numberOfUnitsInTeam(withTag='sfHeli', withinRange=350, greaterThan=3)",
-                     move_to("sfIntel", kind="attackMove", reach=False, max_time=150)))
+    s.append(section("h6_support", "Звено >= 4 -> поддержка ударной дивизии (держится над её тяжёлыми танками)",
+                     f"{at_home} and {exists('sfStrikeHeavy')} and numberOfUnitsInTeam(withTag='sfHeli', withinRange=350, greaterThan=3)",
+                     ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfStrikeHeavy",
+                      "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
+                      "addWaypoint_maxTime: 60s"]))
     s.append(section("h7_regroup", "Нет задачи -> сбор у авиазавода",
                      f"{free} and {none_near('sfContact', 600)} and {none_near('sfAirFactory', 400)} and {exists('sfAirFactory')}",
                      move_to("sfAirFactory", reach=False)))
@@ -354,6 +612,7 @@ def helicopter():
 
 
 def jet():
+    """Истребитель бьёт ТОЛЬКО авиацию: перехват и прикрытие; наземные контакты не его цель."""
     s = []
     s += intel_blocks(CFG["sight"])
     s += repair_blocks(150, 4, repair_tag="sfRepairAir", reach=False)
@@ -365,19 +624,23 @@ def jet():
     s.append(section("j2_fallback_end", "Отход окончен",
                      f"self.hasFlag(id=4) and ({near('sfAirFactory', 300)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
                      ["addResources: unsetFlag=4"]))
-    s.append(section("j3_intercept", "ПВО: замечена вражеская авиация -> перехват",
+    r = enemy_ref(400)
+    s.append(section("j3_air_near", "Вражеская авиация рядом -> атаковать её",
+                     f"{free} and {r} != null and {r}.isFlying()",
+                     attack_ref(r)))
+    s.append(section("j4_intercept", "Замечена вражеская авиация -> перехват",
                      f"{free} and {exists('sfAirWarn')}",
                      move_to("sfAirWarn", kind="attackMove", reach=False, max_time=40)))
-    s.append(section("j4_defend", "Защита базы", f"{free} and {near('sfAlarm', 1000)}",
-                     move_to("sfAlarm", kind="attackMove", rng=1000, reach=False, max_time=40)))
-    s.append(section("j5_escort", "Прикрытие вертолётов",
+    s.append(section("j5_escort", "Прикрытие вертолётов от авиации",
                      f"{free} and {exists('sfHeli')} and {none_near('sfHeli', 200)}",
                      ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfHeli",
                       "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
                       "addWaypoint_maxTime: 30s"]))
-    s.append(section("j6_engage", "Контакт рядом и мы не слабее -> атака",
-                     f"{free} and {near('sfContact', 600)} and ({near('sfBase', 700)} or {own_power(300, AIR_KINDS)} >= {enemy_power(450)} * 0.8)",
-                     move_to("sfContact", kind="attackMove", rng=600, reach=False, max_time=30)))
+    s.append(section("j6_cover", "Вертолётов нет -> прикрытие ударной дивизии от авиации",
+                     f"{free} and {missing('sfHeli')} and {exists('sfStrikeHeavy')} and {none_near('sfStrikeHeavy', 250)}",
+                     ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfStrikeHeavy",
+                      "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
+                      "addWaypoint_maxTime: 30s"]))
     s.append(section("j7_regroup", "Нет задачи -> сбор у авиазавода",
                      f"{free} and {none_near('sfAirFactory', 400)} and {exists('sfAirFactory')}",
                      move_to("sfAirFactory", reach=False)))
@@ -387,27 +650,40 @@ def jet():
 NAVAL_KINDS = ["sfBoat", "sfFrigate", "sfTurret"]
 
 
-def naval_unit(max_hp, rng, heal, kite, cohesion):
+def boat():
+    """Зенитный катер: бьёт только авиацию -> эскорт фрегата, перехват у верфи."""
     s = []
     s += intel_blocks(CFG["sight"])
-    s += repair_blocks(max_hp, heal, repair_tag="sfRepairSea")
-    s += micro_blocks(rng, max_hp, aa=True, ground=True, kite=kite, rotate=True, kinds=NAVAL_KINDS, rally="sfShipyard")
-    s += tactic_blocks(NAVAL_KINDS, rally="sfShipyard", cohesion_tag=cohesion, contact_r=500, wave=4, wave_big=7)
-    return s
-
-
-def boat():
-    s = naval_unit(160, 190, 4, kite=False, cohesion="sfFrigate")
-    s.append(section("n1_escort", "Есть флагман -> эскорт фрегата, когда нет задачи",
-                     f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {exists('sfFrigate')} and {none_near('sfFrigate', 150)} and {none_near('sfContact', 500)}",
+    s += repair_blocks(160, 4, repair_tag="sfRepairSea")
+    s += micro_blocks(190, 160, aa=True, ground=False, kite=False, rotate=False, kinds=NAVAL_KINDS, rally="sfShipyard")
+    free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
+    s.append(section("n0_fallback", "Бьют с воды/земли, фрегата рядом нет -> к верфи (катер по ним не стреляет)",
+                     f"self.hasTakenDamage(withinSeconds=1) and not self.hasFlag(id=3) and not self.hasFlag(id=4) and self.lastDamagedBy() != null and not self.lastDamagedBy().isFlying() and {none_near('sfFrigate', 250)} and {none_near('sfBase', 400)}",
+                     ["addResources: setFlag=4"] + move_to("sfShipyard", clear=True)))
+    s.append(section("n0_fallback_end", "Отход окончен",
+                     f"self.hasFlag(id=4) and ({near('sfShipyard', 300)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
+                     ["addResources: unsetFlag=4"]))
+    s.append(section("n1_escort", "Есть флагман -> ПВО-эскорт фрегата",
+                     f"{free} and {exists('sfFrigate')}",
                      ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfFrigate",
                       "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
-                      "addWaypoint_target_mapMustBeReachable: true", "addWaypoint_maxTime: 30s"]))
+                      "addWaypoint_target_mapMustBeReachable: true", "addWaypoint_maxTime: 20s"]))
+    s.append(section("n2_intercept", "Авиация врага у верфи -> перехват",
+                     f"{free} and {missing('sfFrigate')} and {near('sfAirWarn', 900)}",
+                     move_to("sfAirWarn", kind="attackMove", rng=900, max_time=20)))
+    s.append(section("n3_home", "Фрегата нет -> ждать у верфи",
+                     f"{free} and {missing('sfFrigate')} and {none_near('sfShipyard', 300)} and {exists('sfShipyard')}",
+                     move_to("sfShipyard")))
     return s
 
 
 def frigate():
-    return naval_unit(850, 330, 21, kite=True, cohesion=None)
+    s = []
+    s += intel_blocks(CFG["sight"])
+    s += repair_blocks(850, 21, repair_tag="sfRepairSea")
+    s += micro_blocks(330, 850, aa=False, ground=True, kite=True, rotate=True, kinds=NAVAL_KINDS, rally="sfShipyard")
+    s += naval_tactics(NAVAL_KINDS, rally="sfShipyard", contact_r=500, wave=4, wave_big=7)
+    return s
 
 
 def building_intel():
@@ -437,64 +713,97 @@ def count(tag, op, n):
 def hq():
     s = []
     # Доход штаба (4 кр./с) — штатным механизмом игры: generation_resources в [core] (см. main)
-    # Инженеры: экономика — основа превосходства
+    # Главная цель экономики — экспансия (логика инженера: units/sf_builder/sf_builder.ini,
+    # точки экспансии: units/sf_site/sf_point*.ini). Штаб: инженеры, минимальный старт
+    # (1 танковый завод + 3 турели + ПВО), остальные заводы — когда экспансия уже идёт.
+    # Счёт заводов/турелей — с недостроенными (incompleteBuildings=true): площадка удаляется,
+    # как только на ней началась стройка, и без этого штаб заказал бы второй такой же завод.
+    def cnt_all(tag, op, n, r=None):
+        rng = f", withinRange={r}" if r else ""
+        return f"numberOfUnitsInTeam(withTag='{tag}'{rng}, {op}={n}, incompleteBuildings=true)"
+    pools_free = "numberOfUnitsInNeutralTeam(withTag='sfPoolFree', greaterThan=0)"
     s.append(section("e1_builder", "Инженеры №1-2 сразу: быстрее встают заводы и турели",
                      f"{count('sfBuilder','lessThan',3)} and {credits(260)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
     s.append(section("e2_builder", "Инженер №3: при 2+ экстракторах или запасе денег",
                      f"{count('sfBuilder','lessThan',4)} and ({count('sfExtractor','greaterThan',1)} or {credits(1200)}) and {credits(400)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    s.append(section("e3_builder", "Инженер №4: при 5+ экстракторах или большом запасе",
-                     f"{count('sfBuilder','lessThan',5)} and ({count('sfExtractor','greaterThan',4)} or {credits(2500)}) and {credits(500)}",
+    s.append(section("e3_builder", "Инженеры №4-6 — экспансия: пока на карте есть свободные месторождения",
+                     f"{count('sfBuilder','lessThan',6)} and {pools_free} and ({count('sfExtractor','greaterThan',3)} or {credits(2500)}) and {credits(600)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    s.append(section("e4_builder", "Инженеры №5-6: огромный запас -> строить заводы быстрее",
-                     f"{count('sfBuilder','lessThan',7)} and {credits(8000)}",
+    s.append(section("e4_builder", "Инженеры №7-8: огромный запас -> строить заводы быстрее",
+                     f"{count('sfBuilder','lessThan',8)} and {credits(8000)}",
                      ["addResources: credits=-250", "produceUnits: sf_builder"]))
-    # Заводы: пропускная способность производства = скорость траты денег
+    # Заводы. Общие лимиты с аванпостами (они заказывают по 1 танковому, авиазавод — у части):
+    # танковых всего <= 8, авиазаводов <= 3; одна площадка каждого типа на команду за раз.
     land = "sfLandFactory"
     site_land = "numberOfUnitsInTeam(withTag='sfSiteLand', lessThan=1)"
     site_air = "numberOfUnitsInTeam(withTag='sfSiteAir', lessThan=1)"
-    s.append(section("p1_land", "Танковый завод №1 — сразу после штаба (защита от раннего раша)",
-                     f"{site_land} and {count(land,'lessThan',1)} and {credits(620)}",
-                     ["spawnUnits: sf_site_land(offsetY=110, offsetRandomX=60, offsetRandomY=30)"]))
-    s.append(section("p2_land", "Танковый завод №2 — сразу, как достроен первый",
-                     f"{site_land} and {count(land,'lessThan',2)} and {count(land,'greaterThan',0)} and {credits(900)}",
-                     ["spawnUnits: sf_site_land(offsetX=-130, offsetRandomX=40, offsetRandomY=90)"]))
+    land_cap = cnt_all(land, "lessThan", 8)
+    air_cap = cnt_all("sfAirFactory", "lessThan", 3)
+    outposts = "numberOfUnitsInTeam(withTag='sfOutpost', greaterThan=0)"
     army_n = "numberOfUnitsInTeam(withTag='sfArmy', greaterThan={})".format
-    s.append(section("p3_air", "Авиазавод — при 4 экстракторах и армии 10+ (или запасе 3500)",
-                     f"{site_air} and {count('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} and {army_n(9)} or {credits(3500)}) and {credits(750)}",
+    s.append(section("p1_land", "Танковый завод №1 — сразу после штаба (защита от раннего раша)",
+                     f"{site_land} and {cnt_all(land,'lessThan',1)} and {credits(620)}",
+                     ["spawnUnits: sf_site_land(offsetY=110, offsetRandomX=60, offsetRandomY=30)"]))
+    s.append(section("p2_land", "Танковый завод №2 — когда экспансия пошла (есть аванпост) или денег с запасом",
+                     f"{site_land} and {cnt_all(land,'lessThan',2)} and {count(land,'greaterThan',0)} and ({outposts} and {credits(900)} or {credits(1600)})",
+                     ["spawnUnits: sf_site_land(offsetX=-130, offsetRandomX=40, offsetRandomY=90)"]))
+    s.append(section("p3_air", "Авиазавод №1 — при 4 экстракторах и армии 10+ (или запасе 3500)",
+                     f"{site_air} and {cnt_all('sfAirFactory','lessThan',1)} and {count(land,'greaterThan',1)} and ({count('sfExtractor','greaterThan',3)} and {army_n(9)} or {credits(3500)}) and {credits(750)}",
                      ["spawnUnits: sf_site_air(offsetX=140, offsetRandomX=60, offsetRandomY=120)"]))
-    s.append(section("p4_land", "Танковые заводы №3-5 — только когда армия уже есть (сначала юниты, потом заводы)",
-                     f"{site_land} and {count(land,'greaterThan',1)} and ({count(land,'lessThan',3)} and {credits(3000)} and {army_n(11)} or {count(land,'lessThan',4)} and {credits(5000)} and {army_n(19)} or {count(land,'lessThan',5)} and {credits(7000)} and {army_n(29)})",
+    s.append(section("p4_land", "Танковые заводы №3-5 у штаба — только когда армия уже есть (сначала юниты, потом заводы)",
+                     f"{site_land} and {land_cap} and {count(land,'greaterThan',1)} and ({cnt_all(land,'lessThan',3,600)} and {credits(3000)} and {army_n(11)} or {cnt_all(land,'lessThan',4,600)} and {credits(5000)} and {army_n(19)} or {cnt_all(land,'lessThan',5,600)} and {credits(7000)} and {army_n(29)})",
                      ["spawnUnits: sf_site_land(offsetY=-150, offsetRandomX=170, offsetRandomY=60)"]))
-    s.append(section("p6_land", "Огромный запас (10000+) -> до 8 танковых заводов: деньги должны стать армией",
-                     f"{site_land} and {count(land,'greaterThan',4)} and {count(land,'lessThan',8)} and {credits(10000)}",
+    s.append(section("p6_land", "Огромный запас (10000+) -> заводы у штаба до общего лимита 8: деньги должны стать армией",
+                     f"{site_land} and {land_cap} and {count(land,'greaterThan',4)} and {credits(10000)}",
                      ["spawnUnits: sf_site_land(offsetX=-220, offsetY=-60, offsetRandomX=200, offsetRandomY=220)"]))
-    s.append(section("p7_air", "Огромный запас (15000+) -> до 3 авиазаводов",
-                     f"{site_air} and {count('sfAirFactory','greaterThan',1)} and {count('sfAirFactory','lessThan',3)} and {credits(15000)}",
-                     ["spawnUnits: sf_site_air(offsetX=230, offsetY=120, offsetRandomX=150, offsetRandomY=200)"]))
     s.append(section("p5_air", "Авиазавод №2 — при очень большом запасе",
-                     f"{site_air} and {count('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(6000)} and {army_n(25)}",
+                     f"{site_air} and {cnt_all('sfAirFactory','lessThan',2)} and {count('sfAirFactory','greaterThan',0)} and {credits(6000)} and {army_n(25)}",
                      ["spawnUnits: sf_site_air(offsetX=-150, offsetY=-150, offsetRandomX=80, offsetRandomY=80)"]))
-    # Оборона штаба: турели — сила обороны, к которой отходит армия
-    s.append(section("d1_turret", "Турели у штаба: 3 сразу (лучший ответ на ранний раш — 200 кр. за 600 HP и ПВО)",
-                     f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=3) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and {credits(250)}",
+    s.append(section("p7_air", "Огромный запас (15000+) -> до 3 авиазаводов (общий лимит с аванпостами)",
+                     f"{site_air} and {air_cap} and {count('sfAirFactory','greaterThan',1)} and {credits(15000)}",
+                     ["spawnUnits: sf_site_air(offsetX=230, offsetY=120, offsetRandomX=150, offsetRandomY=200)"]))
+    # Оборона штаба: 3 наземные турели + 1 ПВО (как на точках экспансии) — к ним отходит армия
+    no_site_t = "numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1)"
+    no_site_aa = "numberOfUnitsInTeam(withTag='sfSiteTurretAA', withinRange=300, lessThan=1)"
+    s.append(section("d1_turret", "Турели у штаба: 3 сразу (лучший ответ на ранний раш)",
+                     f"{cnt_all('sfTurret','lessThan',3,260)} and {no_site_t} and {credits(250)}",
                      ["spawnUnits: sf_site_turret(offsetY=-85, offsetRandomX=110, offsetRandomY=30)"]))
-    s.append(section("d2_turret", "Враг у штаба или его авиация -> до 4 турелей",
-                     f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=4) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({near('sfAlarm', 700)} or {exists('sfAirWarn')} or {near('sfContact', 700)}) and {credits(350)}",
+    s.append(section("d1_aa", "Зенитная турель у штаба — после трёх наземных",
+                     f"{cnt_all('sfTurret','greaterThan',2,260)} and {cnt_all('sfTurretAA','lessThan',1,260)} and {no_site_aa} and {credits(300)}",
+                     ["spawnUnits: sf_site_turret_aa(offsetX=-95, offsetY=45, offsetRandomX=25, offsetRandomY=25)"]))
+    s.append(section("d2_turret", "Враг у штаба или его авиация -> до 4 наземных турелей",
+                     f"{cnt_all('sfTurret','lessThan',4,260)} and {no_site_t} and ({near('sfAlarm', 700)} or {exists('sfAirWarn')} or {near('sfContact', 700)}) and {credits(350)}",
                      ["spawnUnits: sf_site_turret(offsetX=-90, offsetRandomY=90)"]))
+    s.append(section("d2_aa", "Замечена авиация врага -> 2-я зенитная турель у штаба",
+                     f"{exists('sfAirWarn')} and {cnt_all('sfTurretAA','lessThan',2,260)} and {count('sfTurretAA','greaterThan',0)} and {no_site_aa} and {credits(600)}",
+                     ["spawnUnits: sf_site_turret_aa(offsetX=95, offsetY=-45, offsetRandomX=25, offsetRandomY=25)"]))
     s.append(section("x1_danger", "Врагов у штаба больше, чем защитников -> метка «база в опасности» (отзыв ударной группы)",
                      f"{enemy_power(550)} > {own_power(550)} + 2 and numberOfUnitsInTeam(withTag='sfDanger', withinRange=300, lessThan=1)",
                      ["spawnUnits: sf_danger"]))
+    s.append(section("g_post", "Пост гарнизона штаба: ставится у самого штаба (а не у сборного пункта завода)",
+                     f"self.timeAlive(laterThanSeconds=2) and {none_near('sfPost', 300)}",
+                     ["spawnUnits: sf_post_need(offsetY=80)"]))
     s += building_intel()
     return s
 
-
 def land_factory():
-    cap = CFG["army_cap"]
     base = army_limit()
     reserve = f"({count('sfExtractor','greaterThan',1)} or {credits(700)})"  # в самом начале — деньги на экстракторы
+    tanks = "(numberOfUnitsInTeam(withTag='sfHeavy') + numberOfUnitsInTeam(withTag='sfLight'))"
+    aa_n = "numberOfUnitsInTeam(withTag='sfAA')"
+    air = exists("sfAirWarn")
+    aa_air = f"{air} and {aa_n} * 5 < {tanks} * 2 + 2 and {aa_n} < 24"   # угроза с воздуха: 1 ПВО на 2-3 танка
+    aa_norm = f"{aa_n} * 5 + 3 < {tanks}"                                  # всегда: 1 ПВО на 5 танков (с 4-го)
     s = []
+    s.append(section("f0_muster", "Сборный пункт завода: здесь собирается резерв и формируются дивизии (у каждого завода свой)",
+                     none_near("sfMuster", 350),
+                     ["spawnUnits: sf_muster(offsetY=130, offsetRandomX=40)"]))
+    ea = enemy_ref(650)
+    s.append(section("f1_emergency_aa", "Вражеская авиация у завода -> срочно зенитный танк",
+                     f"self.customTimer(laterThanSeconds=5) and {base} and {ea} != null and {ea}.isFlying() and numberOfUnitsInTeam(withTag='sfAA', withinRange=500, lessThan=3) and {credits(290)}",
+                     ["addResources: credits=-260", "produceUnits: sf_aatank", "resetCustomTimer: true"]))
     s.append(section("f1_emergency", "Враг у завода -> срочно тяжёлый танк (или лёгкий, если денег мало)",
                      f"self.customTimer(laterThanSeconds=8) and {base} and numberOfUnitsInEnemyTeam(withinRange=650, greaterThan=2) and {credits(560)}",
                      ["addResources: credits=-520", "produceUnits: sf_heavytank", "resetCustomTimer: true"]))
@@ -502,22 +811,29 @@ def land_factory():
                      f"self.customTimer(laterThanSeconds=6) and {base} and numberOfUnitsInEnemyTeam(withinRange=650, greaterThan=2) and {credits(240)}",
                      ["addResources: credits=-230", "produceUnits: sf_lighttank", "resetCustomTimer: true"]))
     calm = "numberOfUnitsInEnemyTeam(withinRange=650, lessThan=3)"
-    s.append(section("f3_light_first", "Первые лёгкие танки: разведка и быстрая реакция",
+    s.append(section("f3_light_first", "Первые лёгкие танки: разведка и первая поисковая дивизия",
                      f"self.customTimer(laterThanSeconds=8) and {base} and {calm} and {count('sfLight','lessThan',3)} and {credits(240)}",
                      ["addResources: credits=-230", "produceUnits: sf_lighttank", "resetCustomTimer: true"]))
-    s.append(section("f4_aa", "Замечена авиация врага -> стрелки (бьют по воздуху)",
-                     f"self.customTimer(laterThanSeconds=4) and {base} and {calm} and {exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfInfantry', lessThan=14) and {credits(80)} and {reserve}",
-                     ["addResources: credits=-70", "produceUnits: sf_infantry", "resetCustomTimer: true"]))
+    s.append(section("f4_aa_air", "Замечена авиация врага -> зенитные танки (1 на 2-3 танка), а не пехота",
+                     f"self.customTimer(laterThanSeconds=5) and {base} and {calm} and {aa_air} and {credits(290)} and {reserve}",
+                     ["addResources: credits=-260", "produceUnits: sf_aatank", "resetCustomTimer: true"]))
+    s.append(section("f4b_aa", "ПВО в каждую дивизию: 1 зенитный танк на 5 танков всегда",
+                     f"self.customTimer(laterThanSeconds=9) and {base} and {calm} and {aa_norm} and {credits(290)} and {reserve}",
+                     ["addResources: credits=-260", "produceUnits: sf_aatank", "resetCustomTimer: true"]))
     s.append(section("f5_heavy", "Основа армии — тяжёлые танки (1 тяжёлый на 1 лёгкий)",
                      f"self.customTimer(laterThanSeconds=12) and {base} and {calm} and numberOfUnitsInTeam(withTag='sfHeavy') <= numberOfUnitsInTeam(withTag='sfLight') and {credits(560)} and {reserve}",
                      ["addResources: credits=-520", "produceUnits: sf_heavytank", "resetCustomTimer: true"]))
-    s.append(section("f6_infantry", "Стрелки — дешёвый заслон (до половины числа танков)",
-                     f"self.customTimer(laterThanSeconds=4) and {base} and {calm} and numberOfUnitsInTeam(withTag='sfInfantry') * 2 < numberOfUnitsInTeam(withTag='sfLight') + numberOfUnitsInTeam(withTag='sfHeavy') and {credits(80)} and {reserve}",
+    inf = "numberOfUnitsInTeam(withTag='sfInfantry')"
+    s.append(section("f6_infantry", "Стрелки — гарнизоны баз и заслон (1 на 3 танка; больше, если базе нужен гарнизон). Не ПВО!",
+                     f"self.customTimer(laterThanSeconds=4) and {base} and {calm} and {missing('sfAirWarn')} and ({inf} * 3 < {tanks} or {exists('sfPostNeed')} and {inf} * 2 < {tanks} + 2) and {credits(80)} and {reserve}",
                      ["addResources: credits=-70", "produceUnits: sf_infantry", "resetCustomTimer: true"]))
     s.append(section("f7_light", "Лёгкие танки — если тяжёлых больше",
                      f"self.customTimer(laterThanSeconds=8) and {base} and {calm} and numberOfUnitsInTeam(withTag='sfHeavy') > numberOfUnitsInTeam(withTag='sfLight') and {credits(240)} and {reserve}",
                      ["addResources: credits=-230", "produceUnits: sf_lighttank", "resetCustomTimer: true"]))
     rich = f"{credits(2500)} and self.queueSize(lessThan=3) and {base}"
+    s.append(section("f8_rich_aa", "Запас > 2500 -> очередь без пауз: ПВО по пропорции",
+                     f"self.customTimer(laterThanSeconds=2) and {rich} and ({aa_norm} or {aa_air})",
+                     ["addResources: credits=-260", "produceUnits: sf_aatank", "resetCustomTimer: true"]))
     s.append(section("f8_rich_heavy", "Запас > 2500 -> очередь без пауз: тяжёлые",
                      f"self.customTimer(laterThanSeconds=2) and {rich} and numberOfUnitsInTeam(withTag='sfHeavy') <= numberOfUnitsInTeam(withTag='sfLight') + 2",
                      ["addResources: credits=-520", "produceUnits: sf_heavytank", "resetCustomTimer: true"]))
@@ -529,10 +845,9 @@ def land_factory():
 
 
 def air_factory():
-    cap = CFG["army_cap"]
     base = army_limit()
     s = []
-    s.append(section("a1_jet_aa", "Вражеская авиация -> истребители (до 8)",
+    s.append(section("a1_jet_aa", "Вражеская авиация -> истребители-перехватчики (до 8)",
                      f"self.customTimer(laterThanSeconds=14) and {base} and {exists('sfAirWarn')} and numberOfUnitsInTeam(withTag='sfJetAll', lessThan=8) and {credits(480)}",
                      ["addResources: credits=-450", "produceUnits: sf_jet", "resetCustomTimer: true"]))
     s.append(section("a2_heli", "Ударные вертолёты — рейды по экономике врага (до 10)",
@@ -598,8 +913,8 @@ def marker(name, tags, header, actions):
 def contact_marker(big):
     name = "sf_contact_big" if big else "sf_contact"
     tags = "sfContact, sfContactBig" if big else "sfContact, sfContactWeak"
-    hdr = ("Метка КРУПНЫХ сил врага (6+ юнитов рядом). Цель только для больших волн."
-           if big else "Метка контакта с врагом (слабая точка). Цель волн и рейдов. Живёт до 90 с.")
+    hdr = ("Метка КРУПНЫХ сил врага (6+ юнитов рядом). Цель только для сильных ударных дивизий."
+           if big else "Метка контакта с врагом (слабая точка). Цель дивизий и рейдов. Живёт до 90 с.")
     a = []
     a.append(section("dedupe", "Не плодим дубли",
                      "self.timeAlive(withinSeconds=1) and numberOfUnitsInTeam(withTag='sfContact', withinRange=150, greaterThan=1)",
@@ -633,12 +948,12 @@ def intel_marker():
                      "self.customTimer(laterThanSeconds=12) and numberOfUnitsInEnemyTeam(withinRange=380, lessThan=1)",
                      ["deleteSelf: true"]))
     a.append(section("expire", "Срок жизни", "self.timeAlive(laterThanSeconds=360)", ["deleteSelf: true"]))
-    return marker("sf_intel", "sfIntel", "Разведданные: база или укреплённая позиция врага. Цель больших волн. До 6 минут.", a)
+    return marker("sf_intel", "sfIntel", "Разведданные: база или укреплённая позиция врага. Цель ударных дивизий. До 6 минут.", a)
 
 
 def airwarn_marker():
     a = [section("expire", "Срок жизни", "self.timeAlive(laterThanSeconds=60)", ["deleteSelf: true"])]
-    return marker("sf_airwarn", "sfAirWarn", "Замечена авиация врага: заводы строят ПВО, истребители идут на перехват. 60 с.", a)
+    return marker("sf_airwarn", "sfAirWarn", "Замечена авиация врага: заводы строят ПВО, истребители и зенитки идут на перехват. 60 с.", a)
 
 
 def danger_marker():
@@ -646,7 +961,45 @@ def danger_marker():
                  ["resetCustomTimer: true"]),
          section("gone", "Угроза снята 10 с -> отбой", "self.customTimer(laterThanSeconds=10)", ["deleteSelf: true"]),
          section("expire", "Срок жизни", "self.timeAlive(laterThanSeconds=120)", ["deleteSelf: true"])]
-    return marker("sf_danger", "sfDanger", "База в опасности: ударная группа возвращается. Держится, пока враг у штаба.", a)
+    return marker("sf_danger", "sfDanger", "База в опасности: дивизии поиска и удара возвращаются. Держится, пока враг у штаба.", a)
+
+
+def muster_marker():
+    a = [section("lost", "Завода рядом нет -> сборного пункта тоже",
+                 "self.timeAlive(laterThanSeconds=5) and numberOfUnitsInTeam(withTag='sfLandFactory', withinRange=400, lessThan=1)",
+                 ["deleteSelf: true"])]
+    return marker("sf_muster", "sfMuster", "Сборный пункт танкового завода: тут ждёт резерв и формируются дивизии (вместо общей точки сбора у штаба).", a)
+
+
+def order_marker(role):
+    tag = {"patrol": "sfOrderPatrol", "strike": "sfOrderStrike"}[role]
+    a = [section("expire", "Приказ действует 3 с", "self.timeAlive(laterThanSeconds=3)", ["deleteSelf: true"])]
+    return marker(f"sf_order_{role}", f"sfOrder, {tag}",
+                  f"Приказ «{ROLE_LABEL[role]}»: все резервисты рядом разом становятся одной дивизией. Дубли безвредны.", a)
+
+
+def post_marker(need):
+    g = "numberOfUnitsInTeam(withTag='sfGarrison', withinRange=300"
+    a = [section("lost", "Базы (штаба/аванпоста/точки экспансии) рядом нет -> поста тоже",
+                 "self.timeAlive(laterThanSeconds=5) and numberOfUnitsInTeam(withTag='sfHQ', withinRange=350, lessThan=1) and numberOfUnitsInTeam(withTag='sfOutpost', withinRange=350, lessThan=1, incompleteBuildings=true) and numberOfUnitsInTeam(withTag='sfPoint', withinRange=350, lessThan=1)",
+                 ["deleteSelf: true"])]
+    full = CFG["post_full"]
+    if need:
+        a.append(section("dup", "Рядом уже есть укомплектованный пост -> дубль не нужен",
+                         "numberOfUnitsInTeam(withTag='sfPostOk', withinRange=350, greaterThan=0)", ["deleteSelf: true"]))
+        a.append(section("full", f"Гарнизон >= {full} -> укомплектован", f"{g}, greaterThan={full - 1})", ["convertTo: sf_post"]))
+        return marker("sf_post_need", "sfPost, sfPostNeed",
+                      "Пост гарнизона базы: гарнизона не хватает -> резервисты идут сюда.", a)
+    a.append(section("short", f"Гарнизон < {full - 1} -> снова нужен", f"{g}, lessThan={full - 1})", ["convertTo: sf_post_need"]))
+    return marker("sf_post", "sfPost, sfPostOk", "Пост гарнизона базы: укомплектован.", a)
+
+
+def explore_marker():
+    a = [section("reached", "Наши дошли -> точка разведана",
+                 "self.timeAlive(laterThanSeconds=2) and numberOfUnitsInTeam(withTag='sfArmy', withinRange=250, greaterThan=0)",
+                 ["deleteSelf: true"]),
+         section("expire", "Срок жизни (точка могла оказаться недостижимой)", "self.timeAlive(laterThanSeconds=45)", ["deleteSelf: true"])]
+    return marker("sf_explore", "sfExplore", "Точка разведки: общая цель дивизии поиска (чтобы юниты не разбредались). 45 с.", a)
 
 
 # ============================ ЗАПИСЬ ============================
@@ -703,9 +1056,8 @@ def write_new(rel, text):
 
 
 def main():
-    write_unit("sf_lighttank/sf_lighttank.ini", light_tank())
-    write_unit("sf_heavytank/sf_heavytank.ini", heavy_tank())
-    write_unit("sf_infantry/sf_infantry.ini", infantry())
+    for unit, p in GROUND.items():
+        write_ground(unit, p)   # резерв (базовый тип) + ролевые варианты
     write_unit("sf_scout/sf_scout.ini", scout())
     write_unit("sf_helicopter/sf_helicopter.ini", helicopter())
     write_unit("sf_jet/sf_jet.ini", jet())
@@ -722,6 +1074,12 @@ def main():
     write_new("sf_intel/sf_intel.ini", intel_marker())
     write_new("sf_airwarn/sf_airwarn.ini", airwarn_marker())
     write_new("sf_danger/sf_danger.ini", danger_marker())
+    write_new("sf_muster/sf_muster.ini", muster_marker())
+    write_new("sf_order/sf_order_patrol.ini", order_marker("patrol"))
+    write_new("sf_order/sf_order_strike.ini", order_marker("strike"))
+    write_new("sf_post/sf_post.ini", post_marker(need=False))
+    write_new("sf_post/sf_post_need.ini", post_marker(need=True))
+    write_new("sf_explore/sf_explore.ini", explore_marker())
     print("ok")
 
 
