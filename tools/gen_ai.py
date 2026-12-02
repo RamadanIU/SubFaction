@@ -23,8 +23,8 @@ UNITS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = {
     "sight": 260,             # радиус обзора юнитов в пикселях (14 клеток)
     "army_cap": 70,           # лимит армии суб-фракции
-    "wave": 9,                # сила группы на точке сбора для удара по слабой цели
-    "wave_big": 16,           # ... для удара по базе / сильной группе врага
+    "wave": 14,               # сила группы на точке сбора для удара по слабой цели
+    "wave_big": 20,          # ... для удара по базе / сильной группе врага
     "fallback_ratio": 1.25,   # отход, если сила врага рядом > своей * ratio + 1
     "engage_ratio": 0.9,      # вступать в бой, если своя сила >= вражеской * ratio
     "base_safe": 450,         # у своей базы не отступаем (турели, ремонт)
@@ -177,7 +177,7 @@ def micro_blocks(rng, max_hp, aa, ground, kite, rotate, kinds, rally="sfRally", 
     return s
 
 
-def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact_r=450, wave=None, wave_big=None):
+def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact_r=450, wave=None, wave_big=None, garrison=False):
     """Тактика группы: отход при перевесе врага, защита, бой, волны, сбор."""
     # сила для решения о волне: только бойцы, без турелей и авиации у штаба
     wk = [k for k in kinds if k not in ("sfTurret", "sfHeli", "sfJetAll")]
@@ -188,9 +188,13 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
     fr = CFG["fallback_ratio"]
     # УДАРНАЯ ГРУППА (флаг 7): армия большая -> бойцы на сборе уходят в штурм и не отвлекаются на оборону
     army = "numberOfUnitsInTeam(withTag='sfArmy')"
+    garrison_guard = "self.hp(lessThan=0) and" if garrison else ""   # гарнизон в штурм не идёт
     s.append(section("t0_assault_join", "Армия большая (28+, или 20+ при запасе денег) -> бойцы на сборе становятся ударной группой",
-                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {near(rally, 450)} and ({army} > 28 or {army} > 20 and {credits_expr(6000)}) and {own_power(450, wk)} >= {wave_big}",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {garrison_guard} numberOfUnitsInTeam(withTag='sfDanger', lessThan=1) and {near(rally, 450)} and ({army} > 28 or {army} > 20 and {credits_expr(6000)}) and {own_power(450, wk)} >= {wave_big}",
                      ["addResources: setFlag=7", "clearAllWaypoints: true"]))
+    s.append(section("t0_recall", "БАЗА В ОПАСНОСТИ -> ударная группа возвращается (враг попадёт в клещи: турели спереди, мы с тыла)",
+                     f"self.hasFlag(id=7) and numberOfUnitsInTeam(withTag='sfDanger', greaterThan=0) and not self.hasFlag(id=3)",
+                     ["addResources: unsetFlag=7"] + move_to("sfDanger", kind="attackMove", reach=reach, clear=True)))
     s.append(section("t0_assault_base", "Ударная группа: на базу врага",
                      f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {exists('sfIntel')}",
                      move_to("sfIntel", kind="attackMove", reach=reach, max_time=120)))
@@ -264,12 +268,12 @@ GROUND_KINDS = ["sfLight", "sfHeavy", "sfInfantry", "sfTurret", "sfHeli"]
 AIR_KINDS = ["sfHeli", "sfJetAll"]
 
 
-def ground_unit(max_hp, rng, aa, heal, kite, rotate, extra=()):
+def ground_unit(max_hp, rng, aa, heal, kite, rotate, extra=(), garrison=False):
     s = []
     s += intel_blocks(CFG["sight"])
     s += repair_blocks(max_hp, heal)
     s += micro_blocks(rng, max_hp, aa=aa, ground=True, kite=kite, rotate=rotate, kinds=GROUND_KINDS)
-    s += tactic_blocks(GROUND_KINDS, cohesion_tag=None if "heavy" in extra else "sfHeavy")
+    s += tactic_blocks(GROUND_KINDS, cohesion_tag=None if "heavy" in extra else "sfHeavy", garrison=garrison)
     return s
 
 
@@ -286,7 +290,7 @@ def heavy_tank():
 
 
 def infantry():
-    s = ground_unit(80, 135, aa=True, heal=4, kite=False, rotate=False)
+    s = ground_unit(80, 135, aa=True, heal=4, kite=False, rotate=False, garrison=True)
     s.append(section("g8_board", "Десант: садимся в транспорт на базе (когда армия не собрана для волны)",
                      f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfRally', 400)} and {near('sfCargo', 350)}",
                      ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfCargo",
@@ -379,6 +383,32 @@ def jet():
     return s
 
 
+NAVAL_KINDS = ["sfBoat", "sfFrigate", "sfTurret"]
+
+
+def naval_unit(max_hp, rng, heal, kite, cohesion):
+    s = []
+    s += intel_blocks(CFG["sight"])
+    s += repair_blocks(max_hp, heal, repair_tag="sfRepairSea")
+    s += micro_blocks(rng, max_hp, aa=True, ground=True, kite=kite, rotate=True, kinds=NAVAL_KINDS, rally="sfShipyard")
+    s += tactic_blocks(NAVAL_KINDS, rally="sfShipyard", cohesion_tag=cohesion, contact_r=500, wave=4, wave_big=7)
+    return s
+
+
+def boat():
+    s = naval_unit(320, 190, 8, kite=False, cohesion="sfFrigate")
+    s.append(section("n1_escort", "Есть флагман -> эскорт фрегата, когда нет задачи",
+                     f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {exists('sfFrigate')} and {none_near('sfFrigate', 150)} and {none_near('sfContact', 500)}",
+                     ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfFrigate",
+                      "addWaypoint_target_nearestUnit_team: own", "addWaypoint_target_nearestUnit_maxRange: 9000",
+                      "addWaypoint_target_mapMustBeReachable: true", "addWaypoint_maxTime: 30s"]))
+    return s
+
+
+def frigate():
+    return naval_unit(1700, 330, 42, kite=True, cohesion=None)
+
+
 def building_intel():
     return intel_blocks(300) + [section("b_alarm", "Здание под атакой -> маяк тревоги, армия идёт на защиту",
                                         "self.hasTakenDamage(withinSeconds=1) and " + none_near("sfAlarm", 200),
@@ -437,6 +467,9 @@ def hq():
     s.append(section("d2_turret", "Враг у штаба или его авиация -> до 4 турелей",
                      f"numberOfUnitsInTeam(withTag='sfTurret', withinRange=260, lessThan=4) and numberOfUnitsInTeam(withTag='sfSiteTurret', withinRange=300, lessThan=1) and ({near('sfAlarm', 700)} or {exists('sfAirWarn')} or {near('sfContact', 700)}) and {credits(350)}",
                      ["spawnUnits: sf_site_turret(offsetX=-90, offsetRandomY=90)"]))
+    s.append(section("x1_danger", "Врагов у штаба больше, чем защитников -> метка «база в опасности» (отзыв ударной группы)",
+                     f"{enemy_power(550)} > {own_power(550)} + 2 and numberOfUnitsInTeam(withTag='sfDanger', withinRange=300, lessThan=1)",
+                     ["spawnUnits: sf_danger"]))
     s += building_intel()
     return s
 
@@ -592,6 +625,14 @@ def airwarn_marker():
     return marker("sf_airwarn", "sfAirWarn", "Замечена авиация врага: заводы строят ПВО, истребители идут на перехват. 60 с.", a)
 
 
+def danger_marker():
+    a = [section("seen", "Враг ещё у базы -> держим тревогу", "numberOfUnitsInEnemyTeam(withinRange=600, greaterThan=2)",
+                 ["resetCustomTimer: true"]),
+         section("gone", "Угроза снята 10 с -> отбой", "self.customTimer(laterThanSeconds=10)", ["deleteSelf: true"]),
+         section("expire", "Срок жизни", "self.timeAlive(laterThanSeconds=120)", ["deleteSelf: true"])]
+    return marker("sf_danger", "sfDanger", "База в опасности: ударная группа возвращается. Держится, пока враг у штаба.", a)
+
+
 # ============================ ЗАПИСЬ ============================
 
 def strip_ai(text):
@@ -654,6 +695,8 @@ def main():
     write_unit("sf_jet/sf_jet.ini", jet())
     write_unit("sf_jet_scout/sf_jet_scout.ini",
                scout(home="sfAirFactory", reach=False, explore=1800, conv="sf_jet", max_hp=300, heal=7))
+    write_unit("sf_boat/sf_boat.ini", boat())
+    write_unit("sf_frigate/sf_frigate.ini", frigate())
     write_unit("sf_hq/sf_hq.ini", hq(), core={"tags": "sfUnit, sfBuilding, sfHQ, sfBase, sfRepair, sfRally"})
     write_unit("sf_landfactory/sf_landfactory.ini", land_factory())
     write_unit("sf_airfactory/sf_airfactory.ini", air_factory())
@@ -661,6 +704,7 @@ def main():
     write_new("sf_contact/sf_contact_big.ini", contact_marker(big=True))
     write_new("sf_intel/sf_intel.ini", intel_marker())
     write_new("sf_airwarn/sf_airwarn.ini", airwarn_marker())
+    write_new("sf_danger/sf_danger.ini", danger_marker())
     print("ok")
 
 
