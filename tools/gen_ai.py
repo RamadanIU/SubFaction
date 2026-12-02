@@ -73,7 +73,12 @@ def enemy_ref(r):
 
 
 def enemy_ref_global():
-    return "nearestUnit(relation='enemy')"
+    # не глобально: глобальный "ближайший враг" — это всегда одиночка у нашей же базы
+    return "nearestUnit(relation='enemy', withinRange=900)"
+
+
+SWEEP = ["addWaypoint_type: attackMove", "addWaypoint_position_offsetFromSelf: 0,0",
+         "addWaypoint_position_randomOffsetFromSelf: 1600,1600", "addWaypoint_maxTime: 60s"]
 
 
 def numberOfEnemiesClose():
@@ -137,7 +142,7 @@ def repair_blocks(max_hp, heal, repair_tag="sfRepair", reach=True):
                      ["addResources: unsetFlag=3"]))
     s.append(section("r3_go", f"HP < {int(CFG['repair_hp']*100)}% -> на ремонт (один раз, без дёрганья маршрута)",
                      f"not self.hasFlag(id=3) and self.hp(lessThan={hp_go}) and {exists(repair_tag)} and {none_near(repair_tag, 200)}",
-                     ["addResources: setFlag=3, unsetFlag=4"] + move_to(repair_tag, reach=reach, clear=True)))
+                     ["addResources: setFlag=3, unsetFlag=4, unsetFlag=7"] + move_to(repair_tag, reach=reach, clear=True)))
     s.append(section("r4_resume", "Едем на ремонт, но маршрут потерян -> восстановить",
                      f"self.hasFlag(id=3) and not self.hasActiveWaypoint() and {none_near(repair_tag, 200)} and {exists(repair_tag)}",
                      move_to(repair_tag, reach=reach)))
@@ -178,12 +183,23 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
     wk = [k for k in kinds if k not in ("sfTurret", "sfHeli", "sfJetAll")]
     wave = wave or CFG["wave"]
     wave_big = wave_big or CFG["wave_big"]
-    free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
+    free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7)"
     s = []
     fr = CFG["fallback_ratio"]
+    # УДАРНАЯ ГРУППА (флаг 7): армия большая -> бойцы на сборе уходят в штурм и не отвлекаются на оборону
+    army = "numberOfUnitsInTeam(withTag='sfArmy')"
+    s.append(section("t0_assault_join", "Армия большая (28+, или 20+ при запасе денег) -> бойцы на сборе становятся ударной группой",
+                     f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {near(rally, 450)} and ({army} > 28 or {army} > 20 and {credits_expr(6000)}) and {own_power(450, wk)} >= {wave_big}",
+                     ["addResources: setFlag=7", "clearAllWaypoints: true"]))
+    s.append(section("t0_assault_base", "Ударная группа: на базу врага",
+                     f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {exists('sfIntel')}",
+                     move_to("sfIntel", kind="attackMove", reach=reach, max_time=120)))
+    s.append(section("t0_assault_hunt", "Ударная группа: базы не знаем -> к ближайшей позиции врага, и дальше",
+                     f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {missing('sfIntel')} and {enemy_ref_global()} != null",
+                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
     s.append(section("t1_fallback", "Враг рядом сильнее -> отход к точке сбора (под турели и ремонт), не кормим его по одному",
                      f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', CFG['base_safe'])} and {enemy_power(320)} > {own_power(320, kinds)} * {fr} + 1",
-                     ["addResources: setFlag=4"] + move_to(rally, reach=reach, clear=True)))
+                     ["addResources: setFlag=4, unsetFlag=7"] + move_to(rally, reach=reach, clear=True)))
     s.append(section("t2_fallback_end", "Оторвались или дошли до своих -> отход окончен",
                      f"self.hasFlag(id=4) and ({near(rally, 250)} or {near('sfBase', 350)} or numberOfUnitsInEnemyTeam(withinRange=450, lessThan=1))",
                      ["addResources: unsetFlag=4"]))
@@ -201,7 +217,10 @@ def tactic_blocks(kinds, rally="sfRally", reach=True, cohesion_tag=None, contact
     cap = CFG["army_cap"] - 8
     s.append(section("t3c_allin", "Армия у лимита -> общий штурм (не простаиваем)",
                      f"{free} and {none_near('sfAlarm', 600)} and numberOfUnitsInTeam(withTag='sfArmy', greaterThan={cap}) and {enemy_ref_global()} != null and {numberOfEnemiesClose()}",
-                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {'nearestUnit(relation=' + chr(39) + 'enemy' + chr(39) + ')'}", "addWaypoint_maxTime: 180s"]))
+                     ["addWaypoint_type: attackMove", f"addWaypoint_target_fromReference: {enemy_ref_global()}", "addWaypoint_maxTime: 120s"]))
+    s.append(section("t0_assault_sweep", "Ударная группа: ни базы, ни врагов рядом -> прочёсывание (находим врага, метки покажут базу)",
+                     f"self.hasFlag(id=7) and not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and {missing('sfIntel')} and {enemy_ref_global()} == null",
+                     SWEEP))
     er = CFG["engage_ratio"]
     s.append(section("t4_engage", "Контакт рядом: вступаем, если у базы или своих не меньше",
                      f"{free} and {none_near('sfAlarm', 1000)} and {near('sfContact', contact_r)} and ({near('sfBase', 600)} or {own_power(300, kinds)} >= {enemy_power(contact_r)} * {er})",
@@ -280,7 +299,7 @@ def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=
     s = []
     s += intel_blocks(CFG["sight"])
     s.append(section("s1_base", "Видим много врагов (база) -> отметить базу",
-                     f"numberOfUnitsInEnemyTeam(withinRange={CFG['sight']}, greaterThan=3) and {none_near('sfIntel', 500)}",
+                     f"numberOfUnitsInEnemyTeam(withinRange={CFG['sight']}, greaterThan=3) and {none_near('sfIntel', 500)} and {none_near('sfBase', 700)}",
                      ["spawnUnits: sf_intel"]))
     s += repair_blocks(max_hp, heal, reach=reach)
     s.append(section("s2_found", "База найдена -> доложить: вернуться к своим",
@@ -364,6 +383,10 @@ def building_intel():
     return intel_blocks(300) + [section("b_alarm", "Здание под атакой -> маяк тревоги, армия идёт на защиту",
                                         "self.hasTakenDamage(withinSeconds=1) and " + none_near("sfAlarm", 200),
                                         ["spawnUnits: sf_alarm"])]
+
+
+def credits_expr(n):
+    return f"self.resource(type='credits') > {n}"
 
 
 def credits(n):
@@ -544,7 +567,7 @@ def contact_marker(big):
                          "numberOfUnitsInEnemyTeam(withinRange=350, greaterThan=5)",
                          ["convertTo: sf_contact_big"]))
     a.append(section("intel", "Враг держится тут 30+ с -> это его база/позиция: запомнить",
-                     "self.timeAlive(laterThanSeconds=30) and numberOfUnitsInEnemyTeam(withinRange=350, greaterThan=2) and numberOfUnitsInTeam(withTag='sfIntel', withinRange=450, lessThan=1)",
+                     "self.timeAlive(laterThanSeconds=30) and numberOfUnitsInEnemyTeam(withinRange=350, greaterThan=2) and numberOfUnitsInTeam(withTag='sfIntel', withinRange=450, lessThan=1) and numberOfUnitsInTeam(withTag='sfBase', withinRange=700, lessThan=1)",
                      ["spawnUnits: sf_intel"]))
     a.append(section("expire", "Срок жизни", "self.timeAlive(laterThanSeconds=90)", ["deleteSelf: true"]))
     return marker(name, tags, hdr, a)
