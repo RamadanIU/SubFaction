@@ -279,7 +279,7 @@ def ground_unit(max_hp, rng, aa, heal, kite, rotate, extra=(), garrison=False):
 
 
 def light_tank():
-    s = ground_unit(300, 175, aa=False, heal=7, kite=True, rotate=True)
+    s = ground_unit(150, 175, aa=False, heal=4, kite=True, rotate=True)
     s.append(section("s0_scout", "Нет данных о базе врага и нет разведчика -> один лёгкий танк уходит в разведку",
                      f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {near('sfRally', 400)} and {missing('sfIntel')} and {missing('sfScoutGround')} and numberOfUnitsInTeam(withTag='sfGround', greaterThan=1)",
                      ["convertTo: sf_scout"]))
@@ -287,11 +287,11 @@ def light_tank():
 
 
 def heavy_tank():
-    return ground_unit(950, 205, aa=False, heal=23, kite=True, rotate=True, extra=("heavy",))
+    return ground_unit(475, 205, aa=False, heal=12, kite=True, rotate=True, extra=("heavy",))
 
 
 def infantry():
-    s = ground_unit(80, 135, aa=True, heal=4, kite=False, rotate=False, garrison=True)
+    s = ground_unit(40, 135, aa=False, heal=2, kite=False, rotate=False, garrison=True)
     s.append(section("g8_board", "Десант: садимся в транспорт на базе (когда армия не собрана для волны)",
                      f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and {none_near('sfAlarm', 1000)} and {none_near('sfContact', 450)} and {near('sfRally', 400)} and {near('sfCargo', 350)}",
                      ["addWaypoint_type: loadInto", "addWaypoint_target_nearestUnit_tagged: sfCargo",
@@ -300,7 +300,7 @@ def infantry():
     return s
 
 
-def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=300, heal=7, kind="move"):
+def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=150, heal=4, kind="move"):
     s = []
     s += intel_blocks(CFG["sight"])
     s.append(section("s1_base", "Видим много врагов (база) -> отметить базу",
@@ -326,8 +326,8 @@ def scout(home="sfRally", reach=True, explore=1400, conv="sf_lighttank", max_hp=
 def helicopter():
     s = []
     s += intel_blocks(CFG["sight"])
-    s += repair_blocks(340, 8, repair_tag="sfRepairAir", reach=False)
-    s += micro_blocks(210, 340, aa=False, ground=True, kite=False, rotate=True, kinds=AIR_KINDS, rally="sfAirFactory", reach=False)
+    s += repair_blocks(170, 4, repair_tag="sfRepairAir", reach=False)
+    s += micro_blocks(210, 170, aa=False, ground=True, kite=False, rotate=True, kinds=AIR_KINDS, rally="sfAirFactory", reach=False)
     free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
     s.append(section("h1_fallback", "Звено в меньшинстве -> отход к авиазаводу",
                      f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', 400)} and {enemy_power(300)} > {own_power(300, AIR_KINDS)} * 1.6 + 1",
@@ -356,8 +356,8 @@ def helicopter():
 def jet():
     s = []
     s += intel_blocks(CFG["sight"])
-    s += repair_blocks(300, 7, repair_tag="sfRepairAir", reach=False)
-    s += micro_blocks(260, 300, aa=True, ground=True, kite=False, rotate=False, kinds=AIR_KINDS, rally="sfAirFactory", reach=False)
+    s += repair_blocks(150, 4, repair_tag="sfRepairAir", reach=False)
+    s += micro_blocks(260, 150, aa=True, ground=False, kite=False, rotate=False, kinds=AIR_KINDS, rally="sfAirFactory", reach=False)
     free = "not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4)"
     s.append(section("j1_fallback", "В меньшинстве -> отход",
                      f"not self.hasFlag(id=3) and not self.hasFlag(id=4) and {none_near('sfBase', 400)} and {enemy_power(300)} > {own_power(300, AIR_KINDS)} * 1.6 + 1",
@@ -397,7 +397,7 @@ def naval_unit(max_hp, rng, heal, kite, cohesion):
 
 
 def boat():
-    s = naval_unit(320, 190, 8, kite=False, cohesion="sfFrigate")
+    s = naval_unit(160, 190, 4, kite=False, cohesion="sfFrigate")
     s.append(section("n1_escort", "Есть флагман -> эскорт фрегата, когда нет задачи",
                      f"not self.hasActiveWaypoint() and not self.hasFlag(id=3) and not self.hasFlag(id=4) and not self.hasFlag(id=7) and {exists('sfFrigate')} and {none_near('sfFrigate', 150)} and {none_near('sfContact', 500)}",
                      ["addWaypoint_type: guard", "addWaypoint_target_nearestUnit_tagged: sfFrigate",
@@ -407,7 +407,7 @@ def boat():
 
 
 def frigate():
-    return naval_unit(1700, 330, 42, kite=True, cohesion=None)
+    return naval_unit(850, 330, 21, kite=True, cohesion=None)
 
 
 def building_intel():
@@ -436,8 +436,7 @@ def count(tag, op, n):
 
 def hq():
     s = []
-    s.append(section("income", "Доход: 4 кредита в секунду", "self.customTimer(laterThanSeconds=1)",
-                     ["addResources: credits=4", "resetCustomTimer: true"]))
+    # Доход штаба (4 кр./с) — штатным механизмом игры: generation_resources в [core] (см. main)
     # Инженеры: экономика — основа превосходства
     s.append(section("e1_builder", "Инженеры №1-2 сразу: быстрее встают заводы и турели",
                      f"{count('sfBuilder','lessThan',3)} and {credits(260)}",
@@ -711,10 +710,11 @@ def main():
     write_unit("sf_helicopter/sf_helicopter.ini", helicopter())
     write_unit("sf_jet/sf_jet.ini", jet())
     write_unit("sf_jet_scout/sf_jet_scout.ini",
-               scout(home="sfAirFactory", reach=False, explore=1800, conv="sf_jet", max_hp=300, heal=7))
+               scout(home="sfAirFactory", reach=False, explore=1800, conv="sf_jet", max_hp=150, heal=4))
     write_unit("sf_boat/sf_boat.ini", boat())
     write_unit("sf_frigate/sf_frigate.ini", frigate())
-    write_unit("sf_hq/sf_hq.ini", hq(), core={"tags": "sfUnit, sfBuilding, sfHQ, sfBase, sfRepair, sfRally"})
+    write_unit("sf_hq/sf_hq.ini", hq(), core={"tags": "sfUnit, sfBuilding, sfHQ, sfBase, sfRepair, sfRally",
+                                                  "generation_resources": "credits=4", "generation_delay": "60"})
     write_unit("sf_landfactory/sf_landfactory.ini", land_factory())
     write_unit("sf_airfactory/sf_airfactory.ini", air_factory())
     write_new("sf_contact/sf_contact.ini", contact_marker(big=False))
