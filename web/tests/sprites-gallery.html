@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Steel Front — галерея спрайтов</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 12px sans-serif; }
+  canvas { display: block; }
+  #bar { position: fixed; top: 4px; right: 8px; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="bar">zoom: <select id="zoom"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+  цвет: <select id="ci"></select> <label><input type="checkbox" id="anim" checked> анимация</label> <label><input type="checkbox" id="dmg"> повреждения</label></div>
+<canvas id="c"></canvas>
+<script type="module">
+import { UNITS } from '../js/data/units.js';
+import { TEAM_COLORS, TILE } from '../js/core/constants.js';
+import { drawEntity, drawEffects, drawProjectiles, getIcon, preloadSprites } from '../js/render/sprites.js';
+
+const params = new URLSearchParams(location.search);
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const zoomSel = document.getElementById('zoom');
+const ciSel = document.getElementById('ci');
+TEAM_COLORS.forEach((t, i) => ciSel.add(new Option(t.name, i)));
+if (params.get('zoom')) zoomSel.value = params.get('zoom');
+if (params.get('ci')) ciSel.value = params.get('ci');
+const only = params.get('only'); // 'units' | 'buildings' | 'icons'
+const keys = Object.keys(UNITS);
+const units = keys.filter((k) => !UNITS[k].isBuilding);
+const blds = keys.filter((k) => UNITS[k].isBuilding);
+
+const BGS = [
+  { name: 'трава', col: '#4f6b39', t: 3 },
+  { name: 'песок', col: '#b9a578', t: 2 },
+  { name: 'вода', col: '#1f4f78', t: 0 },
+  { name: 'земля', col: '#6e5639', t: 4 },
+];
+const fakeGame = {
+  players: [{ colorIndex: 0, team: 0 }, { colorIndex: 1, team: 1 }],
+  localPlayer: 0, time: 0, effects: [], projectiles: [], entities: new Map(),
+  map: { terrainAt: () => 3 },
+  isVisible: () => true,
+};
+
+function ent(type, x, y, ang, owner = 0) {
+  const def = UNITS[type];
+  const e = { id: fakeGame.entities.size + 1, type, def, owner, team: owner, x, y, angle: ang, turrets: def.weapons.map(() => ang + 0.4),
+    hp: def.hp, built: 1, dead: false, carriedBy: null, alt: 1, spd: def.speed * 0.8, moveDist: 0, lastFire: def.weapons.map(() => -99),
+    queue: [], workTarget: null, workAt: -99, upgrading: null, cargo: [] };
+  fakeGame.entities.set(e.id, e);
+  return e;
+}
+
+let layout = [];
+function build() {
+  fakeGame.entities.clear();
+  const ci = +ciSel.value;
+  fakeGame.players[0].colorIndex = ci;
+  layout = [];
+  const cell = 86;
+  let y = 20;
+  // юниты: на каждом фоне ряд, в каждой ячейке — юнит под углом
+  if (!only || only === 'units') {
+    let x = 20, rowH = 0;
+    for (let i = 0; i < units.length; i++) {
+      const k = units[i], d = UNITS[k];
+      const r = Math.max(14, d.radius * 1.5 + (d.move === 'air' ? 10 : 4));
+      const w = r * 4 + 16, h = r * 2 + 22;
+      if (x + w > 1300) { x = 20; y += rowH + 8; rowH = 0; }
+      const bg = (d.move === 'sea' || d.layer === 'sub' || k === 'amph_builder') ? BGS[2] : BGS[i % 2 ? 1 : 0];
+      layout.push({ bg, x, y, w, h, label: k, ents: [ent(k, x + 8 + r, y + 14 + r, -Math.PI / 2 + 0.3), ent(k, x + 8 + r * 3, y + 14 + r, 0.5)] });
+      x += w + 8; rowH = Math.max(rowH, h);
+    }
+    y += rowH + 24;
+  }
+  if (!only || only === 'buildings') {
+    let x = 20, rowH = 0;
+    for (let i = 0; i < blds.length; i++) {
+      const k = blds[i], d = UNITS[k];
+      const w = d.footprint[0] * TILE + 40, h = d.footprint[1] * TILE + 40;
+      if (x + w > 1300) { x = 20; y += rowH + 24; rowH = 0; }
+      const bg = d.placement === 'water' ? BGS[2] : BGS[i % 2 ? 3 : 0];
+      const e = ent(k, x + w / 2, y + h / 2, 0);
+      if (k === 'land_factory') e.queue = [{ type: 'light_tank', progress: 0.3 }];
+      layout.push({ bg, x, y, w, h, label: k, ents: [e] });
+      x += w + 10; rowH = Math.max(rowH, h);
+    }
+    // строящееся и улучшающееся
+    if (x + 120 > 1300) { x = 20; y += rowH + 24; rowH = 0; }
+    const e1 = ent('land_factory', x + 60, y + 50, 0); e1.built = 0.45; e1.hp = 1000;
+    layout.push({ bg: BGS[0], x, y, w: 120, h: 100, label: 'стройка 45%', ents: [e1] }); x += 130;
+    const e2 = ent('turret_gun', x + 40, y + 50, 0); e2.upgrading = { progress: 0.6 };
+    layout.push({ bg: BGS[1], x, y, w: 80, h: 100, label: 'улучшение', ents: [e2] }); x += 90;
+    y += Math.max(rowH, 100) + 30;
+  }
+  if (!only || only === 'icons') {
+    let x = 20;
+    for (const k of keys) {
+      if (x + 64 > 1300) { x = 20; y += 70; }
+      layout.push({ icon: k, x, y, w: 64, h: 64 });
+      x += 68;
+    }
+    y += 80;
+  }
+  layoutH = y;
+}
+let layoutH = 800;
+
+function resize() {
+  const z = +zoomSel.value;
+  cv.width = 1320 * z; cv.height = layoutH * z;
+  cv.style.width = 1320 * z / devicePixelRatio + 'px';
+}
+
+let t0 = performance.now();
+function frame() {
+  const z = +zoomSel.value;
+  const anim = document.getElementById('anim').checked;
+  const dmg = document.getElementById('dmg').checked;
+  fakeGame.time = (performance.now() - t0) / 1000;
+  ctx.setTransform(z, 0, 0, z, 0, 0);
+  ctx.fillStyle = '#111'; ctx.fillRect(0, 0, 1320, layoutH);
+  ctx.font = '9px sans-serif';
+  for (const L of layout) {
+    if (L.icon) {
+      ctx.drawImage(getIcon(L.icon, +ciSel.value, 64 * z), L.x, L.y, 64, 64);
+      continue;
+    }
+    ctx.fillStyle = L.bg.col; ctx.fillRect(L.x, L.y, L.w, L.h);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText(L.label, L.x + 3, L.y + 10);
+    for (const e of L.ents) {
+      fakeGame.map.terrainAt = () => L.bg.t;
+      if (anim && !e.def.isBuilding) { e.moveDist += 0.5; e.turrets = e.turrets.map((a, i) => e.angle + Math.sin(fakeGame.time + i) * 0.8); }
+      e.hp = dmg ? e.def.hp * 0.2 : (e.built < 1 ? e.hp : e.def.hp);
+      if (anim && e.def.weapons.length && Math.random() < 0.01) e.lastFire[0] = fakeGame.time;
+      drawEntity(ctx, e, fakeGame);
+    }
+  }
+  drawProjectiles(ctx, fakeGame);
+  drawEffects(ctx, fakeGame);
+  requestAnimationFrame(frame);
+}
+function rebuild() { build(); resize(); }
+zoomSel.onchange = rebuild; ciSel.onchange = rebuild;
+preloadSprites(null);
+rebuild();
+requestAnimationFrame(frame);
+window.__ready = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steel Front — песочница симуляции</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ddd; font: 12px sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 6px 10px; border-radius: 4px; white-space: pre; pointer-events: none; }
+  #ctl { position: fixed; right: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="ctl">
+  сценарий: <select id="sc"><option value="battle">сражение армий</option><option value="naval">морской бой</option><option value="base">база и стройка</option><option value="mass">400+ юнитов</option></select>
+  <button id="restart">заново</button> скорость: <select id="spd"><option>1</option><option>2</option><option>4</option></select>
+</div>
+<script type="module">
+import { Game } from '../js/core/game.js';
+import { TILE } from '../js/core/constants.js';
+import { UNITS } from '../js/data/units.js';
+import { TerrainRenderer } from '../js/world/terrainRender.js';
+import { drawEntity, drawProjectiles, drawEffects, preloadSprites } from '../js/render/sprites.js';
+import { findBuildSpot } from '../js/sim/index.js';
+
+const params = new URLSearchParams(location.search);
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d', { alpha: false });
+const hud = document.getElementById('hud');
+const sel = document.getElementById('sc');
+if (params.get('sc')) sel.value = params.get('sc');
+let game, terrain, cam = { x: 0, y: 0, zoom: +(params.get('zoom') || 1.6) }, focus = null;
+
+function landBox(m, x0, y0, rx, ry) {
+  for (let y = y0 - ry; y <= y0 + ry; y += 20) for (let x = x0 - rx; x <= x0 + rx; x += 20) if (!m.isLandAt?.(x, y) && !m.passableAt('land', x, y)) return false;
+  return true;
+}
+function findArea(m, pred) {
+  for (let y = 200; y < m.height - 200; y += 40) for (let x = 200; x < m.width - 200; x += 40) if (pred(x, y)) return { x, y };
+  return { x: m.width / 2, y: m.height / 2 };
+}
+function clearAll(g) {
+  for (const e of g.list) g.kill(e, null);
+  g.step();
+}
+
+function setup(sc) {
+  const mapId = params.get('map') || (sc === 'naval' ? 'archipelago' : 'four_corners');
+  game = new Game({ mapId, seed: 7, players: [{ name: 'Синие' }, { name: 'Красные' }], fog: false });
+  terrain = new TerrainRenderer(game.map);
+  preloadSprites(game);
+  const m = game.map;
+  // убираем стартовые базы, чтобы игра не закончилась
+  const keepHQ = sc === 'base';
+  for (const e of [...game.list]) if (!keepHQ) { e.sold = true; game.kill(e, null); }
+  game.step();
+  // «якорные» здания, чтобы победа не наступила
+  const anchors = [];
+  if (sc === 'battle' || sc === 'mass') {
+    const c = findArea(m, (x, y) => landBox(m, x, y, 260, 140) && landBox(m, x + 380, y, 260, 140));
+    const types = sc === 'mass'
+      ? ['light_tank', 'light_tank', 'heavy_tank', 'artillery', 'aa_vehicle', 'hover_tank', 'gunship', 'scout_buggy', 'mlrs', 'interceptor', 'bomber', 'heavy_hover']
+      : ['light_tank', 'light_tank', 'heavy_tank', 'artillery', 'aa_vehicle', 'hover_tank', 'mlrs', 'heavy_hover', 'gunship', 'heavy_gunship', 'bomber', 'interceptor', 'combat_engineer', 'apc', 'scout_buggy'];
+    const N = sc === 'mass' ? 210 : 26;
+    const A = [], B = [];
+    for (let i = 0; i < N; i++) {
+      const t = types[i % types.length];
+      const cols = sc === 'mass' ? 14 : 6;
+      const dx = (Math.floor(i / cols)) * 24, dy = ((i % cols) - cols / 2) * 24;
+      A.push(game.spawn(t, 0, c.x - 260 - dx, c.y + dy, { angle: 0 }));
+      B.push(game.spawn(t, 1, c.x + 640 + dx, c.y + dy, { angle: Math.PI }));
+    }
+    anchors.push(game.spawn('radar', 0, c.x - 700, c.y - 300), game.spawn('radar', 1, c.x + 1100, c.y - 300));
+    game.spawn('turret_gun', 1, c.x + 520, c.y - 140); game.spawn('turret_aa', 1, c.x + 540, c.y + 140);
+    game.spawn('repair_bay', 0, c.x - 420, c.y + 200);
+    game.issue(0, { type: 'move', ids: A.map((e) => e.id), x: c.x + 600, y: c.y, attackMove: true });
+    game.issue(1, { type: 'move', ids: B.map((e) => e.id), x: c.x - 200, y: c.y, attackMove: true });
+    focus = { x: c.x + 180, y: c.y };
+  } else if (sc === 'naval') {
+    const c = findArea(m, (x, y) => { for (let yy = y - 160; yy <= y + 160; yy += 40) for (let xx = x - 300; xx <= x + 700; xx += 40) if (!m.passableAt('sea', xx, yy)) return false; return true; });
+    const types = ['gunboat', 'frigate', 'submarine', 'missile_cruiser', 'battleship', 'gunboat', 'sea_transport', 'frigate', 'submarine'];
+    const A = [], B = [];
+    types.forEach((t, i) => {
+      A.push(game.spawn(t, 0, c.x - 260, c.y - 140 + i * 34, { angle: 0 }));
+      B.push(game.spawn(t, 1, c.x + 640, c.y - 140 + i * 34, { angle: Math.PI }));
+    });
+    for (let i = 0; i < 4; i++) { A.push(game.spawn('gunship', 0, c.x - 320, c.y + i * 30)); B.push(game.spawn('interceptor', 1, c.x + 700, c.y + i * 30)); }
+    anchors.push(game.spawn('radar', 0, 60, 60));
+    const s1 = findBuildSpot(game, 1, 'radar', m.width - 200, m.height - 200, 2000); if (s1) game.spawn('radar', 1, s1.x, s1.y);
+    const sy = findBuildSpot(game, 0, 'shipyard', c.x - 400, c.y, 900); if (sy) { const yd = game.spawn('shipyard', 0, sy.x, sy.y); game.issue(0, { type: 'produce', id: yd.id, unit: 'frigate', count: 3 }); }
+    game.issue(0, { type: 'move', ids: A.map((e) => e.id), x: c.x + 600, y: c.y, attackMove: true });
+    game.issue(1, { type: 'move', ids: B.map((e) => e.id), x: c.x - 200, y: c.y, attackMove: true });
+    focus = { x: c.x + 200, y: c.y };
+  } else {
+    game.players[0].credits = 30000;
+    const p = game.players[0];
+    const hq = game.list.find((e) => e.owner === 0 && e.type === 'hq');
+    const builders = game.list.filter((e) => e.owner === 0 && e.type === 'builder').map((e) => e.id);
+    for (let i = 0; i < 4; i++) game.issue(0, { type: 'produce', id: hq.id, unit: 'builder' });
+    const plan = ['land_factory', 'extractor', 'extractor', 'turret_gun', 'air_factory', 'radar', 'turret_aa', 'repair_bay'];
+    plan.forEach((k, i) => { const s = findBuildSpot(game, 0, k, hq.x + 120, hq.y + 60, 600); if (s) game.issue(0, { type: 'build', ids: builders, unit: k, x: s.x, y: s.y, queue: i > 0 }); });
+    focus = { x: hq.x + 80, y: hq.y + 40 };
+    game.on('constructed', (e) => {
+      if (e.type === 'land_factory') { game.issue(0, { type: 'produce', id: e.id, unit: 'light_tank', count: 5 }); game.issue(0, { type: 'rally', id: e.id, x: e.x + 40, y: e.y + 120 }); setTimeout(() => game.issue(0, { type: 'upgrade', id: e.id }), 20000); }
+      if (e.type === 'air_factory') game.issue(0, { type: 'produce', id: e.id, unit: 'gunship', count: 2 });
+      if (e.type === 'extractor') game.issue(0, { type: 'upgrade', id: e.id });
+    });
+  }
+  window.__game = game;
+}
+
+function resize() { const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; }
+addEventListener('resize', resize); resize();
+let drag = null;
+cv.addEventListener('mousedown', (ev) => { drag = { x: ev.clientX, y: ev.clientY, fx: focus.x, fy: focus.y }; });
+addEventListener('mouseup', () => { drag = null; });
+addEventListener('mousemove', (ev) => { if (drag) { focus.x = drag.fx - (ev.clientX - drag.x) / cam.zoom; focus.y = drag.fy - (ev.clientY - drag.y) / cam.zoom; } });
+cv.addEventListener('wheel', (ev) => { cam.zoom = Math.max(0.3, Math.min(5, cam.zoom * (ev.deltaY < 0 ? 1.15 : 0.87))); ev.preventDefault(); }, { passive: false });
+
+let last = performance.now(), acc = 0, simMs = 0, drawMs = 0, frames = 0, fpsT = 0, fps = 0;
+function frame(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  const spd = +document.getElementById('spd').value;
+  acc += dt * spd;
+  const s0 = performance.now();
+  let n = 0;
+  while (acc >= 1 / 30 && n < 8) { game.step(); acc -= 1 / 30; n++; }
+  if (n) simMs = simMs * 0.9 + ((performance.now() - s0) / n) * 0.1;
+  const d = devicePixelRatio || 1;
+  const vw = innerWidth / cam.zoom, vh = innerHeight / cam.zoom;
+  cam.x = focus.x - vw / 2; cam.y = focus.y - vh / 2;
+  const camera = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: innerWidth, viewH: innerHeight, dpr: d,
+    bounds() { return { x0: cam.x, y0: cam.y, x1: cam.x + vw, y1: cam.y + vh }; },
+    applyTo(c) { const z = cam.zoom * d; c.setTransform(z, 0, 0, z, -cam.x * z, -cam.y * z); } };
+  const d0 = performance.now();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  camera.applyTo(ctx);
+  terrain.draw(ctx, camera);
+  const b = camera.bounds();
+  const vis = game.list.filter((e) => e.x > b.x0 - 80 && e.x < b.x1 + 80 && e.y > b.y0 - 80 && e.y < b.y1 + 80 && !e.dead && e.carriedBy == null);
+  const order = (e) => e.def.layer === 'sub' ? 0 : e.def.layer === 'sea' ? 1 : e.def.isBuilding ? 2 : e.def.layer === 'air' ? 4 : 3;
+  vis.sort((a, c) => order(a) - order(c));
+  for (const e of vis) if (order(e) < 4) drawEntity(ctx, e, game);
+  drawProjectiles(ctx, game);
+  for (const e of vis) if (order(e) === 4) drawEntity(ctx, e, game);
+  drawEffects(ctx, game);
+  // HP-полоски для наглядности
+  for (const e of vis) {
+    if (e.def.isBuilding && e.built < 1) continue;
+    const f = e.hp / e.def.hp; if (f > 0.999) continue;
+    const w = Math.max(12, e.def.radius * 1.6);
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(e.x - w / 2, e.y - e.def.radius - 6, w, 2.5);
+    ctx.fillStyle = f > 0.5 ? '#4ade80' : f > 0.25 ? '#facc15' : '#ef4444'; ctx.fillRect(e.x - w / 2, e.y - e.def.radius - 6, w * f, 2.5);
+  }
+  drawMs = drawMs * 0.9 + (performance.now() - d0) * 0.1;
+  frames++; if (now - fpsT > 1000) { fps = frames; frames = 0; fpsT = now; }
+  const cnt = [0, 0]; for (const e of game.list) if (!e.def.isBuilding && cnt[e.owner] != null) cnt[e.owner]++;
+  hud.textContent = `t=${game.time.toFixed(1)}  fps=${fps}  sim=${simMs.toFixed(2)}мс/тик  draw=${drawMs.toFixed(1)}мс\nюниты: синие ${cnt[0]} / красные ${cnt[1]}  снаряды ${game.projectiles.length}\nкредиты: ${game.players.map((p) => Math.round(p.credits) + ' (+' + p.income.toFixed(0) + ')').join(' / ')}${game.over ? '\nИГРА ОКОНЧЕНА' : ''}`;
+  requestAnimationFrame(frame);
+}
+setup(sel.value);
+document.getElementById('restart').onclick = () => setup(sel.value);
+sel.onchange = () => setup(sel.value);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
