@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Steel Front — ИИ против ИИ (наблюдение)</title>
+<style>
+  html, body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+  #bar { padding: 6px 10px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  #bar select, #bar button, #bar input { font: inherit; }
+  #wrap { position: relative; }
+  canvas { display: block; image-rendering: auto; }
+  #info { white-space: pre; font: 12px ui-monospace, monospace; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>Карта <select id="map"></select></label>
+  <label>ИИ <input id="ais" value="hard,normal" size="24"></label>
+  <label>Зерно <input id="seed" value="1" size="5"></label>
+  <label>Скорость <select id="speed"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option></select></label>
+  <button id="start">Запустить</button>
+  <label><input type="checkbox" id="sprites" checked> спрайты</label>
+</div>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="info"></div>
+<script type="module">
+// Наблюдение за матчем ИИ против ИИ без интерфейса игры: свой простой цикл и отрисовка.
+// URL: ai-watch.html?map=archipelago&ais=hard,easy&seed=3&speed=8&autostart=1
+import { Game } from '../js/core/game.js';
+import { MAP_LIST } from '../js/world/maps.js';
+import { TILE } from '../js/core/constants.js';
+
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+for (const m of MAP_LIST) { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; $('map').appendChild(o); }
+if (q.get('map')) $('map').value = q.get('map');
+if (q.get('ais')) $('ais').value = q.get('ais');
+if (q.get('seed')) $('seed').value = q.get('seed');
+if (q.get('speed')) $('speed').value = q.get('speed');
+
+let sprites = null;
+try { sprites = await import('../js/render/sprites.js'); } catch (e) { console.warn('sprites недоступны', e); }
+
+const TCOL = ['#1d3f6e', '#2f6a99', '#c9b77d', '#4f7d3a', '#7a6544', '#6b6b6b'];
+let game = null, terrain = null, scale = 1, raf = 0, errors = 0;
+window.__watch = { get game() { return game; }, get errors() { return errors; } };
+window.addEventListener('error', () => errors++);
+
+function start() {
+  cancelAnimationFrame(raf);
+  const ais = $('ais').value.split(',').map((s) => s.trim()).filter(Boolean);
+  game = new Game({ mapId: $('map').value, seed: +$('seed').value || 1, players: ais.map((a, i) => ({ name: `${a}#${i}`, ai: a })), localPlayer: -1 });
+  const map = game.map;
+  terrain = document.createElement('canvas');
+  terrain.width = map.w; terrain.height = map.h;
+  const tc = terrain.getContext('2d');
+  const img = tc.createImageData(map.w, map.h);
+  for (let i = 0; i < map.w * map.h; i++) {
+    const c = TCOL[map.tiles[i]] || '#000';
+    img.data[i * 4] = parseInt(c.slice(1, 3), 16); img.data[i * 4 + 1] = parseInt(c.slice(3, 5), 16); img.data[i * 4 + 2] = parseInt(c.slice(5, 7), 16); img.data[i * 4 + 3] = 255;
+  }
+  tc.putImageData(img, 0, 0);
+  const maxW = innerWidth - 20, maxH = innerHeight - 130;
+  scale = Math.min(maxW / map.width, maxH / map.height);
+  const cv = $('cv'); cv.width = Math.floor(map.width * scale); cv.height = Math.floor(map.height * scale);
+  if (sprites?.preloadSprites) { try { sprites.preloadSprites(game); } catch (e) { console.warn(e); } }
+  loop();
+}
+
+function draw() {
+  const cv = $('cv'), ctx = cv.getContext('2d'), map = game.map;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(terrain, 0, 0, cv.width, cv.height);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = '#e0c040';
+  for (const p of map.pools) { ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, 7); ctx.fill(); }
+  const useSprites = $('sprites').checked && sprites?.drawEntity;
+  const order = [...game.list].filter((e) => !e.dead && e.carriedBy == null).sort((a, b) => (a.def._air - b.def._air) || (b.def.isBuilding ? 1 : 0) - (a.def.isBuilding ? 1 : 0));
+  for (const e of order) {
+    if (useSprites) { try { sprites.drawEntity(ctx, e, game); continue; } catch (err) { /* запасной вариант ниже */ } }
+    const col = game.players[e.owner]?.color?.main || '#fff';
+    ctx.fillStyle = col;
+    if (e.def.isBuilding) { const w = e.def.footprint[0] * TILE, h = e.def.footprint[1] * TILE; ctx.globalAlpha = e.built < 1 ? 0.4 : 1; ctx.fillRect(e.x - w / 2, e.y - h / 2, w, h); ctx.globalAlpha = 1; }
+    else { ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(5, e.def.radius), 0, 7); ctx.fill(); }
+  }
+  if (sprites?.drawProjectiles) { try { sprites.drawProjectiles(ctx, game); sprites.drawEffects?.(ctx, game); } catch (e) { /* */ } }
+  // цели отрядов ИИ
+  for (const ai of game.ais) {
+    const t = ai.military?.main?.target;
+    if (!t) continue;
+    ctx.strokeStyle = game.players[ai.pid].color.main; ctx.lineWidth = 4 / scale * 2;
+    ctx.beginPath(); ctx.arc(t.x, t.y, 40, 0, 7); ctx.stroke();
+  }
+}
+
+function loop() {
+  const n = +$('speed').value;
+  for (let i = 0; i < n && !game.over; i++) game.step();
+  draw();
+  const m = Math.floor(game.time / 60), s = Math.floor(game.time % 60);
+  let txt = `t=${m}:${String(s).padStart(2, '0')} ${game.over ? 'ИГРА ОКОНЧЕНА, победила команда ' + game.winnerTeam : ''}\n`;
+  for (const p of game.players) {
+    const ai = game.ais.find((a) => a.pid === p.id);
+    const d = ai?.describe?.() || {};
+    txt += `${p.color.name.padEnd(11)} ${String(p.difficulty).padEnd(7)} ${p.defeated ? 'ПОВЕРЖЕН' : `кр=${Math.round(p.credits)} доход=${p.income.toFixed(0)} армия ${d.main} волна ${d.wave} оборона ${d.def} авиа ${d.air} флот ${d.navy} десант ${d.drops}`}\n`;
+  }
+  $('info').textContent = txt;
+  raf = requestAnimationFrame(loop);
+}
+
+$('start').onclick = start;
+if (q.get('autostart') !== '0') start();
+</script>
+</body>
+</html>
