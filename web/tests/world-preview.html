@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Steel Front — предпросмотр карт (Мир)</title>
+<style>
+  html, body { margin: 0; background: #111; color: #ccc; font: 12px sans-serif; }
+  canvas { display: block; }
+  #info { position: absolute; left: 8px; top: 6px; background: rgba(0,0,0,.6); padding: 4px 8px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+// Параметры: ?map=two_shores&seed=42&players=2&zoom=1&x=..&y=..&mode=view|overview|fog&w=1280&h=800
+import { createMap } from '../js/world/maps.js';
+import { TerrainRenderer } from '../js/world/terrainRender.js';
+import { Fog } from '../js/world/fog.js';
+import { TEAM_COLORS } from '../js/core/constants.js';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1280), H = +(q.get('h') || 800);
+const cv = document.getElementById('c');
+cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+const t0 = performance.now();
+const map = createMap(q.get('map') || 'two_shores', +(q.get('seed') || 42), +(q.get('players') || 2));
+const t1 = performance.now();
+const tr = new TerrainRenderer(map);
+const t2 = performance.now();
+const mode = q.get('mode') || 'view';
+const cam = { x: 0, y: 0, zoom: +(q.get('zoom') || 1), viewW: W, viewH: H, dpr: 1,
+  bounds() { return { x0: this.x, y0: this.y, x1: this.x + this.viewW / this.zoom, y1: this.y + this.viewH / this.zoom }; },
+  applyTo(c) { const z = this.zoom * this.dpr; c.setTransform(z, 0, 0, z, -this.x * z, -this.y * z); } };
+if (mode === 'overview') cam.zoom = Math.min(W / map.width, H / map.height);
+const cx = q.has('x') ? +q.get('x') : (mode === 'overview' ? map.width / 2 : map.starts[0].x);
+const cy = q.has('y') ? +q.get('y') : (mode === 'overview' ? map.height / 2 : map.starts[0].y);
+cam.x = cx - W / cam.zoom / 2; cam.y = cy - H / cam.zoom / 2;
+let fog = null, game = null;
+if (mode === 'fog') {
+  fog = new Fog(map, [0, 1]);
+  const s = map.starts[0];
+  game = { cfg: { fog: true }, fog, teams: [0, 1], list: [
+    { x: s.x, y: s.y, team: 0, def: { sight: 320 }, dead: false },
+    { x: s.x + 500, y: s.y + 200, team: 0, def: { sight: 200 }, dead: false },
+  ] };
+  fog.update(game);
+  game.list[1].x += 400; fog.update(game);
+}
+let frames = 0, tf = 0, maxF = 0;
+const pan = +(q.get('pan') || 0);
+const NF = pan ? 240 : 40;
+function frame() {
+  const a = performance.now();
+  if (pan) { cam.x += pan; cam.y += pan * 0.4; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  cam.applyTo(ctx);
+  tr.draw(ctx, cam);
+  if (q.get('marks') !== '0') {
+    map.allStarts.forEach((s, i) => {
+      const k = map.starts.indexOf(s);
+      ctx.strokeStyle = k >= 0 ? TEAM_COLORS[k].main : '#fff'; ctx.lineWidth = 3 / cam.zoom;
+      ctx.strokeRect(s.x - 30, s.y - 30, 60, 60);
+    });
+  }
+  if (fog) tr.drawFog(ctx, cam, game, 0);
+  const ft = performance.now() - a;
+  tf += ft; frames++; if (frames > 3) maxF = Math.max(maxF, ft);
+  document.getElementById('info').textContent = `${map.name} (${map.id}/${map.kind}) ${map.w}x${map.h} pools=${map.pools.length} gen=${(t1 - t0).toFixed(0)}ms renderer=${(t2 - t1).toFixed(0)}ms frame=${(tf / frames).toFixed(1)}ms max=${maxF.toFixed(1)}ms chunks=${tr.cache.size}`;
+  if (frames < NF) requestAnimationFrame(frame); else window.__done = true;
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
