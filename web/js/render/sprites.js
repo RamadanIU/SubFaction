@@ -1411,16 +1411,16 @@ function drawRotor(ctx, e, r, t) {
   const R = r.r * (0.86 + 0.14 * (e.alt ?? 1));
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = 'rgba(30,32,34,0.13)';
+  ctx.fillStyle = 'rgba(30,32,34,0.08)';
   ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fill();
   ctx.strokeStyle = 'rgba(20,20,20,0.25)'; ctx.lineWidth = 0.5;
   ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.stroke();
   const a0 = t * 26 + e.id;
   for (let k = 0; k < 4; k++) {
     const a = a0 + (k * TAU) / 4;
-    ctx.fillStyle = 'rgba(25,25,25,0.3)';
+    ctx.fillStyle = 'rgba(25,25,25,0.2)';
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, a, a + 0.32); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(20,20,20,0.55)'; ctx.lineWidth = 0.9;
+    ctx.strokeStyle = 'rgba(20,20,20,0.45)'; ctx.lineWidth = 0.8;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a + 0.32) * R, Math.sin(a + 0.32) * R); ctx.stroke();
   }
   circle(ctx, 0, 0, 1.4, '#222');

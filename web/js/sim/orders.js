@@ -202,6 +202,13 @@ export function processOrders(game, e, dt) {
     e.orders.shift();
     e.forceTarget = null;
     e.workTarget = null;
+    if (o.auto && o.leash && e.retaliateFrom && !e.orders.length) {
+      // ответное преследование завершено — возвращаемся на позицию
+      e.home = e.retaliateFrom;
+      e.retaliateFrom = null;
+      if (!e.def._plane) setGoal(e, e.home.x, e.home.y, 10);
+      return;
+    }
     if (!e.orders.length) {
       e.home = { x: e.x, y: e.y };
       if (!e.mv) e.circle = e.circle || { x: e.x, y: e.y };

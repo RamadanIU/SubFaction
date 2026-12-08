@@ -307,7 +307,7 @@ export class App {
     this.startGame(cfg);
   }
   quickBattle() {
-    const pool = MAP_LIST.filter((m) => (m.players || 2) >= 2);
+    const pool = MAP_LIST.filter((m) => (m.players || 2) >= 2 && (m.minPlayers || 2) <= 2);
     const small = pool.filter((m) => ['S', 'M'].includes(m.size));
     const list = small.length ? small : pool;
     const m = list[Math.floor(Math.random() * list.length)] || MAP_LIST[0];
