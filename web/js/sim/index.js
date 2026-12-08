@@ -1,5 +1,13 @@
 // Симуляция Steel Front: точка входа. Владелец: «Симуляция». Без DOM.
 //
+// Поля, которые читает интерфейс (формат стабилен):
+//   orders[i]     — {type:'move'|'attack'|'patrol'|'guard'|'build'|'assist'|'board'|'unload', x?, y?, target? (id), unit? (build)}
+//                   + служебные поля симуляции (не трогать)
+//   queue[i]      — {type, progress 0..1, paid} (заводы); repeat — bool; stalled — производство/стройка/улучшение стоит
+//   upgrading     — {to, progress 0..1, paid} | null; rally — {x,y} | null; cargo — id груза; carriedBy — id транспорта
+//   built         — 0..1; detected — видна ли скрытная сущность команде локального игрока
+// notify: game.emit('notify', pid, text, kind, {x,y}?) — 5-й аргумент: место события (если есть)
+//
 // Поля сущности, которые добавляет симуляция (initEntity):
 //   mv            — текущая цель движения {x,y,r,path,pi,failed,arrived,pass} | null
 //   spd           — текущая скорость (скаляр, px/с)
@@ -44,6 +52,7 @@ export function initSim(game) {
     lastAttackNotify: [],
     capNotify: [],
     moneyNotify: [],
+    readyNotify: [],
   };
   game.on('destroyed', (e, killer) => onDestroyed(game, e, killer));
 }

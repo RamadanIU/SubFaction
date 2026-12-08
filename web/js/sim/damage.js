@@ -86,7 +86,7 @@ export function onDestroyed(game, e, killer) {
       addEffect(game, 'debris', e.x, e.y, sz);
       addEffect(game, 'crater', e.x, e.y, sz * 1.3);
     }
-    if (p && !e.sold && e.built >= 1 && game.time > 0) notifyPlayer(game, e.owner, `Потеряно здание: ${d.name}`, 'attack');
+    if (p && !e.sold && e.built >= 1 && game.time > 0) notifyPlayer(game, e.owner, `Потеряно здание: ${d.name}`, 'attack', { x: e.x, y: e.y });
   } else if (e.carriedBy == null && game.time > 0) {
     const sz = (d.radius || 10) / 12;
     const water = isWater(game, e.x, e.y);

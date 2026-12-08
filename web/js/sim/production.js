@@ -65,7 +65,7 @@ export function updateFactory(game, f, dt) {
     const p = game.players[f.owner];
     if (!p.isAI && game.time - (S.capNotify[f.owner] || -99) > 20) {
       S.capNotify[f.owner] = game.time;
-      notifyPlayer(game, f.owner, 'Достигнут лимит юнитов', 'error');
+      notifyPlayer(game, f.owner, 'Достигнут лимит юнитов', 'error', { x: f.x, y: f.y });
     }
     return;
   }
@@ -77,7 +77,7 @@ export function updateFactory(game, f, dt) {
     const p = game.players[f.owner];
     if (!p.isAI && game.time - (S.moneyNotify[f.owner] || -99) > 20) {
       S.moneyNotify[f.owner] = game.time;
-      notifyPlayer(game, f.owner, 'Недостаточно кредитов', 'error');
+      notifyPlayer(game, f.owner, 'Недостаточно кредитов', 'error', { x: f.x, y: f.y });
     }
     return;
   }
@@ -91,6 +91,11 @@ export function updateFactory(game, f, dt) {
       S.unitCounts[f.owner]++;
       game.players[f.owner].stats.unitsBuilt++;
       game.emit('produced', u, f);
+      const pl = game.players[f.owner];
+      if (!pl.isAI && (def.category === 'experimental' || game.time - (S.readyNotify[f.owner] || -99) > 6)) {
+        S.readyNotify[f.owner] = game.time;
+        notifyPlayer(game, f.owner, `Юнит готов: ${def.name}`, 'done', { x: u.x, y: u.y });
+      }
     }
     if (f.repeat) f.queue.push({ type: item.type, progress: 0, paid: 0 });
   }

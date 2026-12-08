@@ -16,6 +16,7 @@ export function setEffectsQuality(q) { quality = q; }
 
 function P(kind, x, y, vx, vy, life, size, grow = 0, z = 0, vz = 0) {
   if (live.length >= MAX_P * quality) return null;
+  if (quality < 1 && kind !== 'flash' && kind !== 'shock' && Math.random() > quality + 0.2) return null;
   const p = pool.pop() || {};
   p.kind = kind; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = life; p.max = life;
   p.size = size; p.grow = grow; p.z = z; p.vz = vz; p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 6;
@@ -193,6 +194,8 @@ function soft(col, hard = 0.0) {
 function blob(ctx, img, x, y, r) { ctx.drawImage(img, x - r, y - r, r * 2, r * 2); }
 
 export function drawEffectsImpl(ctx, game) {
+  const q = game.quality;
+  quality = q === 'low' ? 0.3 : q === 'medium' ? 0.65 : 1;
   consumeEffects(game);
   updateParticles(frameDt);
   // обычные (дым, обломки, брызги)

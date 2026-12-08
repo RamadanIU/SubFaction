@@ -28,8 +28,8 @@ export function isEnemy(game, a, b) {
   return game.areEnemies(a.owner, b.owner);
 }
 
-export function notifyPlayer(game, pid, text, kind = 'info') {
-  game.emit('notify', pid, text, kind);
+export function notifyPlayer(game, pid, text, kind = 'info', at = null) {
+  game.emit('notify', pid, text, kind, at);
 }
 
 /** Уведомление об ошибке — только живому игроку. */

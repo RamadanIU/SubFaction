@@ -205,7 +205,7 @@ export function finishConstruction(game, site) {
   const bc = S.buildingCounts[site.owner] || (S.buildingCounts[site.owner] = {});
   bc[site.type] = (bc[site.type] || 0) + 1;
   game.emit('constructed', site);
-  notifyPlayer(game, site.owner, `Строительство завершено: ${site.def.name}`, 'done');
+  notifyPlayer(game, site.owner, `Строительство завершено: ${site.def.name}`, 'done', { x: site.x, y: site.y });
 }
 
 /** Приказ assist: помочь достроить, ускорить улучшение или отремонтировать. */
@@ -266,7 +266,7 @@ export function cmdSell(game, pid, cmd) {
   e.queue.length = 0;
   e.sold = true;
   game.kill(e, null);
-  notifyPlayer(game, pid, `Здание продано: +${refund} кр.`, 'info');
+  notifyPlayer(game, pid, `Здание продано: +${refund} кр.`, 'info', { x: e.x, y: e.y });
   return true;
 }
 
@@ -332,5 +332,5 @@ export function applyUpgrade(game, e) {
   }
   addEffect(game, 'build', e.x, e.y, nd.radius / 20);
   game.emit('upgraded', e);
-  notifyPlayer(game, e.owner, `Улучшение завершено: ${nd.name}`, 'done');
+  notifyPlayer(game, e.owner, `Улучшение завершено: ${nd.name}`, 'done', { x: e.x, y: e.y });
 }
