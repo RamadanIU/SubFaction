@@ -7,8 +7,10 @@ import { plane, walkable, occupiedAt, SURFACE, AIR } from './common.js';
 const PATH_BUDGET_PER_TICK = 36;
 const _near = [];
 
-const PATH_MS_PER_TICK = 4;     // мс на поиск путей за тик (после первых 2 запросов)
-const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+// Детерминированный бюджет поиска путей: считаем работу в раскрытых узлах A* (не в миллисекундах),
+// чтобы один и тот же seed давал один и тот же исход при любой загрузке CPU.
+const PATH_WORK_PER_TICK = 60000;
+function pathWork(pf, map) { const st = pf?.stats; return st ? (st.expanded || 0) + (st.flowBuilds || 0) * map.w * map.h : 0; }
 export function resetMoveBudget(game) { game.sim.pathBudget = PATH_BUDGET_PER_TICK; game.sim.pathMs = 0; }
 
 /** Поставить цель движения. r — радиус прибытия. opts: {pass: true} — самолётный заход над точкой. */
@@ -39,7 +41,7 @@ export function clearGoal(e) { e.mv = null; }
 function requestPath(game, e, mv) {
   const S = game.sim;
   if (S.pathBudget <= 0) return false;
-  if (S.pathMs > PATH_MS_PER_TICK && S.pathBudget < PATH_BUDGET_PER_TICK - 2) return false;
+  if (S.pathMs > PATH_WORK_PER_TICK && S.pathBudget < PATH_BUDGET_PER_TICK - 2) return false;
   S.pathBudget--;
   const move = e.def.move;
   let tx = mv.x, ty = mv.y;
@@ -57,9 +59,9 @@ function requestPath(game, e, mv) {
     S.pathBudget++;
     path = [{ x: tx, y: ty }];
   } else {
-    const t0 = nowMs();
+    const w0 = pathWork(pf, map);
     try { path = pf.findPath(move, e.x, e.y, tx, ty, { radius: e.def.radius }); } catch (err) { path = null; }
-    S.pathMs += nowMs() - t0;
+    S.pathMs += pathWork(pf, map) - w0;
   }
   if (path && path.length) {
     mv.path = path.map((p) => ({ x: p.x, y: p.y }));
