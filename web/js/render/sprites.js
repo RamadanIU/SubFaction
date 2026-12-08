@@ -352,7 +352,7 @@ function planeBody(c, P, o) {
   // опознавательные знаки команды на крыльях
   for (const s of [-1, 1]) {
     const wx = o.delta ? -L * 0.18 : -L * 0.06, wy = s * S * 0.36;
-    circle(c, wx, wy, Math.max(1.4, S * 0.06), P.team, 'rgba(255,255,255,0.7)', 0.35);
+    circle(c, wx, wy, Math.max(1.2, S * 0.045), P.team, 'rgba(255,255,255,0.7)', 0.35);
   }
   c.fillStyle = P.team; c.fillRect(-L * 0.47, -0.6, 2.4, 1.2);
 }
