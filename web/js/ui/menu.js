@@ -1,0 +1,469 @@
+// Приложение: экраны меню, настройки, схватка, оверлеи паузы/подтверждения/итогов, запуск сессии.
+import { MAP_LIST, createMap } from '../world/maps.js';
+import { TerrainRenderer } from '../world/terrainRender.js';
+import { TEAM_COLORS, DEFAULTS } from '../core/constants.js';
+import { settings, setSetting, resetSettings, onSettings, isTouchDevice, vibrate } from './settings.js';
+import { MenuBackground } from './menuBg.js';
+import { Session } from './session.js';
+import { mapBaseCanvas } from './minimap.js';
+import { fmtTime, fmtNum } from './unitInfo.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const SLOT_TYPES = [
+  { v: 'human', t: 'Вы' },
+  { v: 'easy', t: 'ИИ · лёгкий' },
+  { v: 'normal', t: 'ИИ · средний' },
+  { v: 'hard', t: 'ИИ · сложный' },
+  { v: 'brutal', t: 'ИИ · безумный' },
+  { v: 'closed', t: 'Закрыто' },
+];
+const SIZE_NAMES = { S: 'Малая', M: 'Средняя', L: 'Большая', XL: 'Огромная' };
+const THEME_NAMES = { temperate: 'Умеренный', desert: 'Пустыня', arctic: 'Арктика', islands: 'Острова', archipelago: 'Архипелаг', volcanic: 'Вулкан', canyon: 'Каньон', lakes: 'Озёра', river: 'Река', continental: 'Континент', coast: 'Побережье', swamp: 'Болото' };
+const DIFF_NAMES = { easy: 'лёгкий', normal: 'средний', hard: 'сложный', brutal: 'безумный' };
+
+export class App {
+  constructor(audio) {
+    this.audio = audio;
+    this.session = null;
+    this.stack = ['main'];
+    this.bg = new MenuBackground($('#menu-bg'));
+    this.bg.start();
+    this.previewCache = new Map();
+    this.ovStack = [];
+    this.lastCfg = null;
+    this.bindMenu();
+    this.bindSettings();
+    this.initSkirmish();
+    this.bindOverlay();
+    this.bindPWA();
+    this.applyUiSettings();
+    onSettings(() => this.applyUiSettings());
+    addEventListener('keydown', (e) => {
+      if (this.session) return;
+      if (e.code === 'Escape' && this.stack.length > 1) { e.preventDefault(); this.back(); }
+    });
+    this.audio.setMusicMood('menu');
+  }
+
+  // ---------------------------------------------------------------- навигация
+  bindMenu() {
+    document.addEventListener('click', (e) => {
+      const go = e.target.closest('[data-go]');
+      const back = e.target.closest('[data-back]');
+      const act = e.target.closest('[data-action]');
+      if (go || back || act) { this.audio.unlock(); this.audio.ui('click'); }
+      if (go) this.go(go.dataset.go);
+      else if (back) this.back();
+      else if (act) this.action(act.dataset.action, act);
+    });
+    // Как играть — вкладки
+    $$('[data-howto]').forEach((b) => b.addEventListener('click', () => this.howtoTab(b.dataset.howto)));
+    if (isTouchDevice()) this.howtoTab('touch');
+  }
+  howtoTab(id) {
+    $$('[data-howto]').forEach((x) => x.classList.toggle('active', x.dataset.howto === id));
+    $$('.howto-page').forEach((p) => p.classList.toggle('active', p.dataset.page === id));
+  }
+  show(name) {
+    $$('#menu .screen').forEach((s) => s.classList.toggle('active', s.dataset.screen === name));
+    if (name === 'skirmish') this.renderSkirmish();
+    if (name === 'settings') this.syncSettingsForm();
+  }
+  go(name) { this.stack.push(name); this.show(name); }
+  back() {
+    if (this.session && document.body.classList.contains('settings-open')) { this.closeIngameSettings(); return; }
+    if (this.stack.length > 1) this.stack.pop();
+    this.show(this.stack[this.stack.length - 1]);
+  }
+
+  action(a, el) {
+    switch (a) {
+      case 'quick': this.quickBattle(); break;
+      case 'start-skirmish': this.startSkirmish(); break;
+      case 'fullscreen': this.toggleFullscreen(); break;
+      case 'install': this.installPrompt?.prompt?.(); break;
+      case 'reset-settings': resetSettings(); this.syncSettingsForm(); break;
+      case 'resume': this.closeOverlay(); break;
+      case 'ingame-settings': this.openIngameSettings(); break;
+      case 'howto-ingame': this.openIngameSettings('howto'); break;
+      case 'surrender': this.confirm('Сдаться?', 'Бой будет засчитан как поражение.', () => this.session?.surrender()); break;
+      case 'quit': this.confirm('Выйти в меню?', 'Текущий бой будет потерян.', () => this.quitToMenu()); break;
+      case 'confirm-yes': { const fn = this.confirmFn; this.confirmFn = null; this.popOverlay(); fn?.(); break; }
+      case 'confirm-no': this.popOverlay(); break;
+      case 'quit-now': this.quitToMenu(); break;
+      case 'restart': { const cfg = this.lastCfg; this.quitToMenu(); if (cfg) this.startGame(cfg); break; }
+      case 'watch': this.closeOverlay(); if (this.session) this.session.spectating = true; break;
+      default: break;
+    }
+  }
+
+  // ---------------------------------------------------------------- настройки
+  applyUiSettings() {
+    document.documentElement.style.setProperty('--ui-scale', String(settings.uiScale || 1));
+    document.body.classList.toggle('q-low', (this.session?.quality || settings.quality) === 'low');
+    this.audio.applySettings();
+    const fps = document.getElementById('fps');
+    if (fps && !settings.showFps) fps.hidden = true;
+  }
+  bindSettings() {
+    const form = $('#settings-form');
+    for (const inp of $$('[data-set]', form)) {
+      const key = inp.dataset.set;
+      const evt = inp.type === 'range' ? 'input' : 'change';
+      inp.addEventListener(evt, () => {
+        let v;
+        if (inp.type === 'checkbox') v = inp.checked;
+        else if (inp.type === 'range') v = +inp.value / (+inp.dataset.scale || 100);
+        else if (key === 'uiScale') v = +inp.value;
+        else v = inp.value;
+        setSetting(key, v);
+        if (inp.type === 'range') this.paintRange(inp);
+        if (key === 'quality' && this.session) this.session.setQuality(v);
+        if (key === 'sfx' || key === 'ui') this.audio.ui('click');
+        if (key === 'uiScale' && this.session) setTimeout(() => this.session?.hud.layout(), 50);
+      });
+    }
+  }
+  paintRange(inp) {
+    const p = (inp.value - inp.min) / (inp.max - inp.min) * 100;
+    inp.style.setProperty('--p', p + '%');
+    const out = inp.parentElement.querySelector('output');
+    if (out) out.textContent = String(Math.round(inp.value));
+  }
+  syncSettingsForm() {
+    for (const inp of $$('#settings-form [data-set]')) {
+      const v = settings[inp.dataset.set];
+      if (inp.type === 'checkbox') inp.checked = !!v;
+      else if (inp.type === 'range') { inp.value = Math.round(v * (+inp.dataset.scale || 100)); this.paintRange(inp); }
+      else inp.value = String(v);
+    }
+  }
+
+  // ---------------------------------------------------------------- схватка
+  initSkirmish() {
+    const maps = MAP_LIST.length ? MAP_LIST : [{ id: undefined, name: 'Карта', players: 2, size: 'M' }];
+    const saved = settings.skirmish;
+    const mapOk = saved && maps.some((m) => m.id === saved.mapId);
+    this.sk = mapOk ? { ...saved, slots: saved.slots.map((s) => ({ ...s })) } : {
+      mapId: maps[0].id, count: 2, credits: DEFAULTS.startCredits, cap: DEFAULTS.unitCap, fog: DEFAULTS.fog, victory: DEFAULTS.victory, slots: [],
+    };
+    this.normalizeSlots();
+    $('#sk-count').addEventListener('change', (e) => { this.sk.count = +e.target.value; this.normalizeSlots(); this.renderSkirmish(); });
+    $('#sk-credits').addEventListener('change', (e) => { this.sk.credits = +e.target.value; });
+    $('#sk-cap').addEventListener('change', (e) => { this.sk.cap = +e.target.value; });
+    $('#sk-victory').addEventListener('change', (e) => { this.sk.victory = e.target.value; });
+    $('#sk-fog').addEventListener('change', (e) => { this.sk.fog = e.target.checked; });
+  }
+  mapInfo(id) { return MAP_LIST.find((m) => m.id === id) || MAP_LIST[0] || { id, name: 'Карта', players: 2, size: 'M' }; }
+  normalizeSlots() {
+    const sk = this.sk;
+    const info = this.mapInfo(sk.mapId);
+    const maxP = Math.max(2, info.players || 2), minP = Math.max(2, Math.min(maxP, info.minPlayers || 2));
+    sk.count = Math.max(minP, Math.min(maxP, sk.count || 2));
+    const slots = sk.slots || [];
+    for (let i = slots.length; i < sk.count; i++) {
+      slots.push({ type: i === 0 ? 'human' : 'normal', team: i, color: this.freeColor(slots) });
+    }
+    slots.length = sk.count;
+    // ровно один «Вы» — в первом найденном
+    let hum = slots.findIndex((s) => s.type === 'human');
+    if (hum < 0) slots[0].type = 'human';
+    slots.forEach((s, i) => { if (s.type === 'human' && i !== (hum < 0 ? 0 : hum)) s.type = 'normal'; });
+    sk.slots = slots;
+  }
+  freeColor(slots) {
+    for (let c = 0; c < TEAM_COLORS.length; c++) if (!slots.some((s) => s.color === c)) return c;
+    return 0;
+  }
+
+  renderSkirmish() {
+    const sk = this.sk;
+    // карты
+    const list = $('#map-list');
+    list.innerHTML = '';
+    for (const m of MAP_LIST) {
+      const b = document.createElement('button');
+      b.className = 'map-item' + (m.id === sk.mapId ? ' sel' : '');
+      b.innerHTML = `<span>${esc(m.name)}</span><small>${SIZE_NAMES[m.size] || m.size || ''} · ${m.players || 2} игр.</small>`;
+      b.addEventListener('click', () => { this.audio.ui('click'); sk.mapId = m.id; this.normalizeSlots(); this.renderSkirmish(); });
+      list.appendChild(b);
+    }
+    const info = this.mapInfo(sk.mapId);
+    $('#map-name').textContent = info.name || '—';
+    $('#map-desc').textContent = info.desc || '';
+    $('#map-tags').innerHTML = [SIZE_NAMES[info.size], info.theme && (THEME_NAMES[info.theme] || info.theme), `до ${info.players || 2} игроков`]
+      .filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+    // число игроков
+    const cnt = $('#sk-count');
+    const maxP = Math.max(2, info.players || 2), minP = Math.max(2, Math.min(maxP, info.minPlayers || 2));
+    cnt.innerHTML = Array.from({ length: maxP - minP + 1 }, (_, i) => `<option value="${i + minP}">${i + minP}</option>`).join('');
+    cnt.value = String(sk.count);
+    // слоты
+    const box = $('#slots');
+    box.innerHTML = '';
+    sk.slots.forEach((s, i) => {
+      const row = document.createElement('div');
+      row.className = 'slot' + (s.type === 'closed' ? ' closed' : '');
+      const types = SLOT_TYPES.filter((t) => t.v !== 'closed' || i > 0)
+        .map((t) => `<option value="${t.v}" ${t.v === s.type ? 'selected' : ''}>${t.t}</option>`).join('');
+      const short = innerWidth < 600;
+      const teams = Array.from({ length: Math.max(2, sk.count) }, (_, k) => `<option value="${k}" ${k === s.team ? 'selected' : ''}>${short ? 'К' : 'Команда '}${k + 1}</option>`).join('');
+      row.innerHTML = `<span class="num">${i + 1}</span><select class="type" aria-label="Игрок ${i + 1}">${types}</select>
+        <select class="team" aria-label="Команда">${teams}</select>
+        <button class="swatch" title="Цвет: ${TEAM_COLORS[s.color]?.name || ''}" aria-label="Сменить цвет" style="background:${TEAM_COLORS[s.color]?.main}"></button>`;
+      $('.type', row).addEventListener('change', (e) => {
+        const v = e.target.value;
+        if (v === 'human') sk.slots.forEach((o) => { if (o.type === 'human') o.type = 'normal'; });
+        s.type = v; this.renderSkirmish();
+      });
+      $('.team', row).addEventListener('change', (e) => { s.team = +e.target.value; });
+      $('.swatch', row).addEventListener('click', () => {
+        let c = s.color;
+        for (let k = 0; k < TEAM_COLORS.length; k++) { c = (c + 1) % TEAM_COLORS.length; if (!sk.slots.some((o) => o !== s && o.color === c)) break; }
+        s.color = c; this.audio.ui('click'); this.renderSkirmish();
+      });
+      box.appendChild(row);
+    });
+    $('#sk-credits').value = String(sk.credits);
+    if (!$('#sk-credits').value) $('#sk-credits').value = '4000';
+    $('#sk-cap').value = String(sk.cap);
+    if (!$('#sk-cap').value) $('#sk-cap').value = '250';
+    $('#sk-victory').value = sk.victory;
+    $('#sk-fog').checked = !!sk.fog;
+    $('#sk-error').textContent = '';
+    this.renderPreview();
+  }
+
+  renderPreview() {
+    const sk = this.sk;
+    const cv = $('#map-preview');
+    const g = cv.getContext('2d');
+    const S = 256;
+    if (cv.width !== S * 2) { cv.width = cv.height = S * 2; }
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.fillStyle = '#070b10'; g.fillRect(0, 0, S, S);
+    const key = sk.mapId + ':' + sk.count;
+    const draw = (entry) => {
+      if (this.sk.mapId + ':' + this.sk.count !== key) return;
+      g.setTransform(2, 0, 0, 2, 0, 0);
+      g.fillStyle = '#070b10'; g.fillRect(0, 0, S, S);
+      if (!entry) { g.fillStyle = '#8d9bb0'; g.font = '14px system-ui'; g.textAlign = 'center'; g.fillText('Нет превью', S / 2, S / 2); return; }
+      const { img, map } = entry;
+      const k = Math.min(S / map.width, S / map.height);
+      const w = map.width * k, h = map.height * k, ox = (S - w) / 2, oy = (S - h) / 2;
+      g.imageSmoothingEnabled = true;
+      g.drawImage(img, ox, oy, w, h);
+      g.fillStyle = '#5eead4';
+      for (const p of map.pools || []) { g.beginPath(); g.arc(ox + p.x * k, oy + p.y * k, 2, 0, Math.PI * 2); g.fill(); }
+      (map.starts || []).slice(0, sk.count).forEach((st, i) => {
+        const s = sk.slots[i];
+        const col = s && s.type !== 'closed' ? TEAM_COLORS[s.color]?.main : '#555';
+        const x = ox + st.x * k, y = oy + st.y * k;
+        g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill();
+        g.fillStyle = col; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#fff'; g.font = '800 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(String(i + 1), x, y + 0.5);
+      });
+    };
+    if (this.previewCache.has(key)) { draw(this.previewCache.get(key)); return; }
+    g.fillStyle = '#8d9bb0'; g.font = '13px system-ui'; g.textAlign = 'center'; g.fillText('Загрузка карты…', S / 2, S / 2);
+    setTimeout(() => {
+      let entry = null;
+      try {
+        const map = createMap(sk.mapId, 12345, sk.count);
+        let tr = null;
+        try { tr = new TerrainRenderer(map); } catch { tr = null; }
+        entry = { map: { width: map.width, height: map.height, pools: map.pools, starts: map.starts }, img: mapBaseCanvas(map, tr) };
+      } catch (err) { console.error('[preview]', err); }
+      this.previewCache.set(key, entry);
+      draw(entry);
+    }, 20);
+  }
+
+  buildConfig() {
+    const sk = this.sk;
+    const active = sk.slots.map((s, i) => ({ ...s, i })).filter((s) => s.type !== 'closed');
+    if (active.length < 2) return { error: 'Нужно минимум два игрока' };
+    const human = active.find((s) => s.type === 'human');
+    if (!human) return { error: 'Нужен слот «Вы»' };
+    if (new Set(active.map((s) => s.team)).size < 2) return { error: 'Нужны хотя бы две разные команды' };
+    // «Вы» — первым (localPlayer = 0), стартовые позиции сохраняем порядком
+    const players = active.map((s) => ({
+      name: s.type === 'human' ? 'Вы' : `ИИ (${DIFF_NAMES[s.type] || s.type})`,
+      team: s.team, colorIndex: s.color, ai: s.type === 'human' ? null : s.type,
+    }));
+    return {
+      mapId: sk.mapId, players, localPlayer: active.indexOf(human),
+      startCredits: sk.credits, unitCap: sk.cap, fog: sk.fog, victory: sk.victory,
+    };
+  }
+  startSkirmish() {
+    const cfg = this.buildConfig();
+    if (cfg.error) { $('#sk-error').textContent = cfg.error; this.audio.ui('error'); vibrate([20, 40, 20]); return; }
+    setSetting('skirmish', JSON.parse(JSON.stringify(this.sk)));
+    this.startGame(cfg);
+  }
+  quickBattle() {
+    const pool = MAP_LIST.filter((m) => (m.players || 2) >= 2);
+    const small = pool.filter((m) => ['S', 'M'].includes(m.size));
+    const list = small.length ? small : pool;
+    const m = list[Math.floor(Math.random() * list.length)] || MAP_LIST[0];
+    const c2 = (Math.floor(Math.random() * (TEAM_COLORS.length - 1)) + 1);
+    this.startGame({
+      mapId: m?.id, localPlayer: 0,
+      players: [{ name: 'Вы', team: 0, colorIndex: 0, ai: null }, { name: 'ИИ (средний)', team: 1, colorIndex: c2, ai: 'normal' }],
+      startCredits: DEFAULTS.startCredits, unitCap: DEFAULTS.unitCap, fog: true, victory: 'buildings',
+    });
+  }
+
+  // ---------------------------------------------------------------- игра
+  startGame(cfg) {
+    this.audio.unlock();
+    this.lastCfg = cfg;
+    let s;
+    try {
+      s = new Session(this, cfg);
+    } catch (err) {
+      console.error('[startGame]', err);
+      this.bootError('Не удалось начать бой: ' + (err?.stack || err));
+      document.getElementById('hud').hidden = true;
+      return;
+    }
+    this.session = s;
+    window.__session = s; window.__game = s.game; // для отладки и тестов
+    document.body.classList.remove('in-menu');
+    document.body.classList.add('in-game');
+    this.bg.stop();
+    s.start();
+    this.maybeRotateHint();
+  }
+  quitToMenu() {
+    this.ovStack = [];
+    $('#overlay').hidden = true;
+    $$('.ov-card').forEach((c) => c.classList.remove('active'));
+    document.body.classList.remove('settings-open');
+    if (this.session) { this.session.destroy(); this.session = null; window.__session = null; window.__game = null; }
+    document.body.classList.remove('in-game');
+    document.body.classList.add('in-menu');
+    this.stack = ['main'];
+    this.show('main');
+    this.bg.resize();
+    this.bg.start();
+    this.audio.setMusicMood('menu');
+    $('#rotate-hint').hidden = true;
+  }
+  bootError(msg) {
+    const b = $('#boot-error');
+    b.textContent = msg;
+    b.hidden = false;
+    setTimeout(() => { b.hidden = true; }, 12000);
+  }
+
+  // ---------------------------------------------------------------- оверлеи
+  bindOverlay() {
+    $('#overlay').addEventListener('pointerdown', (e) => { if (e.target.id === 'overlay' && this.ovStack.at(-1) === 'pause') this.closeOverlay(); });
+  }
+  showOverlay(name) {
+    $('#overlay').hidden = false;
+    $$('.ov-card').forEach((c) => c.classList.toggle('active', c.dataset.ov === name));
+    this.session?.setOverlay(true);
+  }
+  pushOverlay(name) { this.ovStack.push(name); this.showOverlay(name); }
+  popOverlay() {
+    this.ovStack.pop();
+    if (this.ovStack.length) this.showOverlay(this.ovStack.at(-1));
+    else this.closeOverlay();
+  }
+  closeOverlay() {
+    this.ovStack = [];
+    $('#overlay').hidden = true;
+    $$('.ov-card').forEach((c) => c.classList.remove('active'));
+    this.session?.setOverlay(false);
+  }
+  openPause(session) {
+    if (this.ovStack.length) return;
+    this.audio.ui('click');
+    this.pushOverlay('pause');
+  }
+  onEscapeOverlay() {
+    if (document.body.classList.contains('settings-open')) { this.closeIngameSettings(); return; }
+    const top = this.ovStack.at(-1);
+    if (top === 'pause') this.closeOverlay();
+    else if (top === 'confirm') this.popOverlay();
+  }
+  confirm(title, text, fn) {
+    $('#confirm-title').textContent = title;
+    $('#confirm-text').textContent = text;
+    this.confirmFn = fn;
+    this.pushOverlay('confirm');
+  }
+  openIngameSettings(screen = 'settings') {
+    document.body.classList.add('settings-open');
+    $('#overlay').hidden = true;
+    this.show(screen);
+  }
+  closeIngameSettings() {
+    document.body.classList.remove('settings-open');
+    $$('#menu .screen').forEach((s) => s.classList.remove('active'));
+    $('#overlay').hidden = false;
+    this.showOverlay(this.ovStack.at(-1) || 'pause');
+  }
+
+  showEnd(session, win) {
+    if (session !== this.session) return;
+    const g = session.game, me = g.players[g.localPlayer];
+    $('#end-badge').className = 'end-badge ' + (win ? 'win' : 'lose');
+    $('#end-badge').textContent = win ? '★' : '✕';
+    $('#end-title').textContent = win ? 'Победа' : 'Поражение';
+    $('#end-sub').textContent = `Время боя: ${fmtTime(g.time)} · ${this.mapInfo(g.map.id)?.name || g.map.name || ''}`;
+    const rows = g.players.map((p) => {
+      const st = p.stats || {};
+      const winTeam = g.winnerTeam != null && p.team === g.winnerTeam;
+      return `<tr class="${p.id === g.localPlayer ? 'me' : ''}"><td><span class="pcolor" style="background:${p.color?.main}"></span>${esc(p.name)}${winTeam ? ' ★' : p.defeated ? ' <span class="muted">✕</span>' : ''}</td>
+        <td>${p.team + 1}</td><td>${fmtNum(st.unitsBuilt)}</td><td>${fmtNum(st.unitsLost)}</td><td>${fmtNum(st.kills)}</td><td>${fmtNum(st.earned)}</td><td>${fmtNum(st.spent)}</td></tr>`;
+    }).join('');
+    $('#end-table').innerHTML = `<thead><tr><th>Игрок</th><th>Ком.</th><th>Построено</th><th>Потеряно</th><th>Уничтожено</th><th>Заработано</th><th>Потрачено</th></tr></thead><tbody>${rows}</tbody>`;
+    $('#btn-watch').hidden = g.over;
+    this.ovStack = ['end'];
+    this.showOverlay('end');
+    this.audio.ui(win ? 'win' : 'lose');
+  }
+
+  // ---------------------------------------------------------------- PWA, экран
+  bindPWA() {
+    addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.installPrompt = e;
+      const b = $('[data-action="install"]'); if (b) b.hidden = false;
+    });
+    const canFs = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    document.body.classList.toggle('can-fs', canFs);
+    if (!canFs) { const b = $('[data-action="fullscreen"]'); if (b) b.hidden = true; }
+  }
+  async toggleFullscreen() {
+    const d = document, el = d.documentElement;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) {
+        await (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      } else {
+        await (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' });
+        // фиксируем текущую ориентацию, если поддерживается
+        const type = screen.orientation?.type || '';
+        if (screen.orientation?.lock && isTouchDevice()) screen.orientation.lock(type.startsWith('portrait') ? 'portrait' : 'landscape').catch(() => {});
+      }
+    } catch (err) { console.warn('[fullscreen]', err); }
+  }
+  maybeRotateHint() {
+    const hint = $('#rotate-hint');
+    if (sessionStorage.getItem('sf.rot') || !isTouchDevice() || innerWidth > innerHeight || innerWidth > 700) return;
+    hint.hidden = false;
+    const close = () => { hint.hidden = true; sessionStorage.setItem('sf.rot', '1'); };
+    $('#rotate-x').onclick = close;
+    setTimeout(close, 6000);
+    const onR = () => { if (innerWidth > innerHeight) { close(); removeEventListener('resize', onR); } };
+    addEventListener('resize', onR);
+  }
+}

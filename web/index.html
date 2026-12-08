@@ -4,10 +4,299 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Steel Front</title>
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style>
+<meta name="description" content="Steel Front — стратегия в реальном времени в браузере: база, экономика, наземные, воздушные и морские силы.">
+<meta name="theme-color" content="#0b1016">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Steel Front">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/menu.css">
+<link rel="stylesheet" href="css/hud.css">
 </head>
-<body>
-<canvas id="game"></canvas>
+<body class="in-menu">
+<canvas id="game" aria-label="Игровое поле"></canvas>
+<canvas id="menu-bg" aria-hidden="true"></canvas>
+
+<!-- ============ МЕНЮ ============ -->
+<div id="menu" class="menu-root">
+  <!-- Главная -->
+  <section class="screen active" data-screen="main">
+    <div class="main-layout">
+      <div class="brand">
+        <div class="logo" aria-label="Steel Front">
+          <svg class="logo-mark" viewBox="0 0 120 120" aria-hidden="true">
+            <defs>
+              <linearGradient id="lg-steel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f4f7fb"/><stop offset=".45" stop-color="#a9b6c6"/>
+                <stop offset=".55" stop-color="#6e7d90"/><stop offset="1" stop-color="#d5dde7"/>
+              </linearGradient>
+              <linearGradient id="lg-accent" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffb648"/><stop offset="1" stop-color="#ff6a2b"/>
+              </linearGradient>
+            </defs>
+            <path d="M60 6 L108 30 L108 74 Q108 98 60 114 Q12 98 12 74 L12 30 Z" fill="none" stroke="url(#lg-steel)" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M30 52 L60 36 L90 52 L90 62 L60 46 L30 62 Z" fill="url(#lg-accent)"/>
+            <path d="M30 72 L60 56 L90 72 L90 82 L60 66 L30 82 Z" fill="url(#lg-steel)"/>
+          </svg>
+          <div class="logo-text">
+            <span class="lt-steel">STEEL</span><span class="lt-front">FRONT</span>
+          </div>
+        </div>
+        <p class="tagline">Тактическая стратегия в реальном времени</p>
+      </div>
+      <nav class="main-nav">
+        <button class="mbtn primary" data-action="quick"><span class="mb-ico">⚡</span><span class="mb-txt"><b>Быстрый бой</b><small>1 на 1 против ИИ · случайная карта</small></span></button>
+        <button class="mbtn" data-go="skirmish"><span class="mb-ico">⚔</span><span class="mb-txt"><b>Схватка</b><small>Карта, соперники, команды, правила</small></span></button>
+        <button class="mbtn" data-go="settings"><span class="mb-ico">⚙</span><span class="mb-txt"><b>Настройки</b><small>Звук, графика, управление</small></span></button>
+        <button class="mbtn" data-go="howto"><span class="mb-ico">?</span><span class="mb-txt"><b>Как играть</b><small>Управление на ПК и сенсоре</small></span></button>
+        <button class="mbtn" data-go="about"><span class="mb-ico">i</span><span class="mb-txt"><b>Об игре</b><small>Версия и авторы</small></span></button>
+      </nav>
+    </div>
+    <div class="corner-tools">
+      <button class="icon-btn" data-action="fullscreen" title="Полный экран" aria-label="Полный экран">⛶</button>
+      <button class="icon-btn" data-action="install" title="Установить приложение" aria-label="Установить" hidden>⤓</button>
+    </div>
+    <div class="version">v0.1 · офлайн-готово</div>
+  </section>
+
+  <!-- Схватка -->
+  <section class="screen" data-screen="skirmish">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Схватка</h2></header>
+    <div class="scr-body sk-layout">
+      <div class="glass panel sk-maps">
+        <h3>Карта</h3>
+        <div class="map-list" id="map-list"></div>
+      </div>
+      <div class="glass panel sk-preview">
+        <div class="preview-wrap"><canvas id="map-preview" width="256" height="256"></canvas></div>
+        <div class="map-meta"><b id="map-name">—</b><p id="map-desc"></p><div id="map-tags" class="tags"></div></div>
+      </div>
+      <div class="sk-col">
+      <div class="glass panel sk-players">
+        <div class="row-head"><h3>Игроки</h3>
+          <label class="inline">Число игроков <select id="sk-count"></select></label>
+        </div>
+        <div id="slots" class="slots"></div>
+      </div>
+      <div class="glass panel sk-rules">
+        <h3>Правила</h3>
+        <label class="field"><span>Стартовые кредиты</span><select id="sk-credits">
+          <option value="2000">2 000</option><option value="4000">4 000</option><option value="8000">8 000</option><option value="15000">15 000</option><option value="50000">50 000</option></select></label>
+        <label class="field"><span>Лимит юнитов</span><select id="sk-cap">
+          <option value="100">100</option><option value="150">150</option><option value="250">250</option><option value="400">400</option></select></label>
+        <label class="field"><span>Условие победы</span><select id="sk-victory">
+          <option value="buildings">Все здания и строители</option><option value="hq">Командные центры</option></select></label>
+        <label class="field switch"><span>Туман войны</span><input type="checkbox" id="sk-fog" checked><i></i></label>
+      </div>
+      </div>
+    </div>
+    <footer class="scr-foot"><span id="sk-error" class="err"></span><button class="mbtn primary slim" data-action="start-skirmish"><b>В бой</b></button></footer>
+  </section>
+
+  <!-- Настройки -->
+  <section class="screen" data-screen="settings">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Настройки</h2></header>
+    <div class="scr-body">
+      <div class="settings-grid" id="settings-form">
+        <div class="glass panel">
+          <h3>Звук</h3>
+          <label class="field range"><span>Общая громкость</span><input type="range" min="0" max="100" data-set="master"><output></output></label>
+          <label class="field range"><span>Эффекты</span><input type="range" min="0" max="100" data-set="sfx"><output></output></label>
+          <label class="field range"><span>Музыка</span><input type="range" min="0" max="100" data-set="music"><output></output></label>
+          <label class="field range"><span>Интерфейс</span><input type="range" min="0" max="100" data-set="ui"><output></output></label>
+          <label class="field switch"><span>Фоновая музыка</span><input type="checkbox" data-set="musicOn"><i></i></label>
+        </div>
+        <div class="glass panel">
+          <h3>Графика</h3>
+          <label class="field"><span>Качество</span><select data-set="quality">
+            <option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option></select></label>
+          <label class="field switch"><span>Автоснижение при низком FPS</span><input type="checkbox" data-set="autoQuality"><i></i></label>
+          <label class="field"><span>Полосы здоровья</span><select data-set="hpBars">
+            <option value="always">Всегда</option><option value="damaged">Повреждённые</option><option value="selected">Выделенные</option></select></label>
+          <label class="field switch"><span>Показывать FPS</span><input type="checkbox" data-set="showFps"><i></i></label>
+        </div>
+        <div class="glass panel">
+          <h3>Управление</h3>
+          <label class="field range"><span>Скорость прокрутки</span><input type="range" min="40" max="250" data-set="scrollSpeed" data-scale="100"><output></output></label>
+          <label class="field switch"><span>Прокрутка у края экрана</span><input type="checkbox" data-set="edgeScroll"><i></i></label>
+          <label class="field switch"><span>Инерция прокрутки (сенсор)</span><input type="checkbox" data-set="inertia"><i></i></label>
+          <label class="field switch"><span>Вибрация</span><input type="checkbox" data-set="vibrate"><i></i></label>
+        </div>
+        <div class="glass panel">
+          <h3>Интерфейс</h3>
+          <label class="field"><span>Размер интерфейса</span><select data-set="uiScale">
+            <option value="0.85">Мелкий</option><option value="1">Обычный</option><option value="1.15">Крупный</option><option value="1.3">Очень крупный</option></select></label>
+          <label class="field"><span>Язык</span><select data-set="lang"><option value="ru">Русский</option></select></label>
+          <button class="mbtn slim ghost" data-action="reset-settings">Сбросить настройки</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Как играть -->
+  <section class="screen" data-screen="howto">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Как играть</h2></header>
+    <div class="scr-body">
+      <div class="tabs-bar" role="tablist">
+        <button class="tab active" data-howto="basics">Основы</button>
+        <button class="tab" data-howto="touch">Сенсор</button>
+        <button class="tab" data-howto="pc">ПК</button>
+      </div>
+      <div class="glass panel howto">
+        <div class="howto-page active" data-page="basics">
+          <ol class="steps">
+            <li><b>Экономика.</b> Командный центр приносит кредиты. Стройте <i>экстракторы</i> на месторождениях — это главный доход. Стоимость списывается постепенно, по ходу стройки.</li>
+            <li><b>Строители.</b> Выделите строителя — внизу откроется панель зданий по категориям: экономика, производство, оборона, особое.</li>
+            <li><b>Заводы.</b> Наземный завод, авиазавод и верфь выпускают войска. Выделите завод и закажите юнитов; повторное нажатие добавляет ещё один в очередь.</li>
+            <li><b>Улучшения.</b> Заводы и экстракторы улучшаются до второго уровня — открывается тяжёлая техника.</li>
+            <li><b>Баланс.</b> ПВО против авиации, артиллерия против зданий, подлодки против флота, тяжёлая техника медленная, но прочная.</li>
+            <li><b>Победа.</b> Уничтожьте все здания и строителей противника (или командные центры — в зависимости от правил).</li>
+          </ol>
+        </div>
+        <div class="howto-page" data-page="touch">
+          <dl class="keys">
+            <dt>Тап по своему</dt><dd>выделить юнит или здание</dd>
+            <dt>Тап по земле</dt><dd>выделенные идут в эту точку</dd>
+            <dt>Тап по врагу</dt><dd>атаковать цель</dd>
+            <dt>Двойной тап по юниту</dt><dd>выделить всех таких на экране</dd>
+            <dt>Долгое нажатие + ведение</dt><dd>выделение рамкой (или кнопка «Рамка»)</dd>
+            <dt>Долгое нажатие на юните</dt><dd>добавить/убрать из выделения</dd>
+            <dt>Ведение одним пальцем</dt><dd>прокрутка карты</dd>
+            <dt>Два пальца</dt><dd>масштаб и прокрутка</dd>
+            <dt>Мини-карта</dt><dd>тап — перейти, долгое нажатие — отправить выделенных</dd>
+            <dt>Постройка</dt><dd>выберите здание, перетащите призрак пальцем и нажмите ✓</dd>
+            <dt>Завод</dt><dd>тап — заказать, долгое нажатие — отменить</dd>
+            <dt>Группы 1–5</dt><dd>тап — выбрать, долгое нажатие — назначить, двойной тап — камера</dd>
+            <dt>Боковая панель</dt><dd>вся армия, свободные строители, атака-движение</dd>
+          </dl>
+          <p class="note">Совет: в альбомной ориентации и полноэкранном режиме обзор больше.</p>
+        </div>
+        <div class="howto-page" data-page="pc">
+          <dl class="keys">
+            <dt>ЛКМ / рамка</dt><dd>выделение (Shift — добавить)</dd>
+            <dt>Двойной клик</dt><dd>все юниты этого типа на экране</dd>
+            <dt>ПКМ</dt><dd>приказ по цели: движение, атака, помощь, посадка, точка сбора</dd>
+            <dt>Shift + приказ</dt><dd>добавить в очередь приказов</dd>
+            <dt>A / S / P / G</dt><dd>атака-движение / стоп / патруль / охрана</dd>
+            <dt>Ctrl + 1…9</dt><dd>назначить группу; 1…9 — выбрать, дважды — камера</dd>
+            <dt>WASD, стрелки, край экрана</dt><dd>прокрутка (A и S — приказы, если выбраны войска)</dd>
+            <dt>Колесо мыши</dt><dd>масштаб к курсору; ПКМ с перетаскиванием — прокрутка</dd>
+            <dt>Пробел / H</dt><dd>к последнему событию / к базе</dd>
+            <dt>Tab</dt><dd>выделить свободных строителей</dd>
+            <dt>Ctrl + A</dt><dd>выделить всю армию</dd>
+            <dt>+ / −</dt><dd>скорость игры</dd>
+            <dt>Esc</dt><dd>отмена режима / пауза</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Об игре -->
+  <section class="screen" data-screen="about">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Об игре</h2></header>
+    <div class="scr-body">
+      <div class="glass panel about">
+        <p><b>Steel Front</b> — оригинальная браузерная стратегия в реальном времени. Вся графика и звук создаются кодом прямо в браузере: без загрузки ресурсов, без внешних библиотек.</p>
+        <p>Игра работает на ПК, планшетах и телефонах, поддерживает установку как приложение и игру без сети.</p>
+        <ul class="facts">
+          <li>Наземные, воздушные и морские войска</li>
+          <li>Экономика на месторождениях, улучшение заводов</li>
+          <li>ИИ четырёх уровней сложности</li>
+          <li>Туман войны, команды, разные условия победы</li>
+        </ul>
+        <p class="muted">Версия 0.1 · HTML5 Canvas · WebAudio</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ ИГРОВОЙ HUD ============ -->
+<div id="hud" hidden>
+  <div id="topbar" class="glass">
+    <div class="tb-res">
+      <div class="stat credits" title="Кредиты и доход"><i class="si si-credits"></i><b id="hud-credits">0</b><small id="hud-income">+0/с</small></div>
+      <div class="stat" title="Юниты / лимит"><i class="si si-units"></i><b id="hud-units">0/0</b></div>
+      <div class="stat time" title="Время"><i class="si si-time"></i><b id="hud-time">0:00</b></div>
+    </div>
+    <div class="tb-btns">
+      <button class="hb" id="btn-speed" title="Скорость игры (+/−)">×1</button>
+      <button class="hb" id="btn-fs" title="Полный экран" aria-label="Полный экран">⛶</button>
+      <button class="hb" id="btn-pause" title="Пауза (Esc)" aria-label="Пауза"><span class="pause-ico"></span></button>
+    </div>
+  </div>
+
+  <div id="minimap-wrap" class="glass"><canvas id="minimap"></canvas></div>
+
+  <div id="rail" class="glass">
+    <button class="rb" id="tool-box" title="Выделение рамкой пальцем" aria-pressed="false"><i class="ri ri-box"></i><span>Рамка</span></button>
+    <button class="rb" id="tool-army" title="Выделить всю армию (Ctrl+A)"><i class="ri ri-army"></i><span>Армия</span></button>
+    <button class="rb" id="tool-builders" title="Свободные строители (Tab)"><i class="ri ri-builder"></i><span>Строит.</span><em class="badge" id="idle-badge" hidden>0</em></button>
+    <button class="rb" id="tool-amove" title="Атака-движение (A)" aria-pressed="false"><i class="ri ri-amove"></i><span>Атака</span></button>
+    <button class="rb" id="tool-base" title="К базе (H)"><i class="ri ri-base"></i><span>База</span></button>
+    <div class="groups" id="groups"></div>
+  </div>
+
+  <div id="dock" class="glass">
+    <div id="sel-panel" class="sel-panel"></div>
+    <div id="act-panel" class="act-panel">
+      <div id="cmd-row" class="cmd-row"></div>
+      <div id="tabs" class="btabs"></div>
+      <div id="grid" class="ugrid"></div>
+    </div>
+  </div>
+
+  <div id="mode-banner" class="glass" hidden><span id="mode-text"></span><button class="hb small" id="mode-cancel" aria-label="Отмена">✕</button></div>
+  <div id="place-ctl" hidden>
+    <button class="pc-btn ok" id="place-ok" aria-label="Построить">✓</button>
+    <button class="pc-btn no" id="place-no" aria-label="Отмена">✕</button>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="tip" class="glass" hidden></div>
+  <div id="fps" hidden></div>
+</div>
+
+<!-- ============ ОВЕРЛЕИ ИГРЫ ============ -->
+<div id="overlay" class="overlay" hidden>
+  <div class="ov-card glass" data-ov="pause">
+    <h2>Пауза</h2>
+    <div class="ov-btns">
+      <button class="mbtn primary" data-action="resume"><b>Продолжить</b></button>
+      <button class="mbtn" data-action="ingame-settings"><b>Настройки</b></button>
+      <button class="mbtn" data-action="howto-ingame"><b>Как играть</b></button>
+      <button class="mbtn danger-soft" data-action="surrender"><b>Сдаться</b></button>
+      <button class="mbtn ghost" data-action="quit"><b>Выйти в меню</b></button>
+    </div>
+  </div>
+  <div class="ov-card glass" data-ov="confirm">
+    <h2 id="confirm-title">Вы уверены?</h2>
+    <p id="confirm-text"></p>
+    <div class="ov-btns row">
+      <button class="mbtn ghost" data-action="confirm-no"><b>Отмена</b></button>
+      <button class="mbtn danger" data-action="confirm-yes"><b>Да</b></button>
+    </div>
+  </div>
+  <div class="ov-card glass wide" data-ov="end">
+    <div class="end-head"><div class="end-badge" id="end-badge"></div><h2 id="end-title">Победа</h2><p id="end-sub"></p></div>
+    <div class="end-stats"><table id="end-table"></table></div>
+    <div class="ov-btns row">
+      <button class="mbtn ghost" data-action="watch" id="btn-watch"><b>Наблюдать</b></button>
+      <button class="mbtn" data-action="restart"><b>Ещё раз</b></button>
+      <button class="mbtn primary" data-action="quit-now"><b>В меню</b></button>
+    </div>
+  </div>
+</div>
+
+<div id="rotate-hint" class="glass" hidden><span>↻</span> В альбомной ориентации обзор больше <button class="hb small" id="rotate-x" aria-label="Закрыть">✕</button></div>
+<div id="boot-error" hidden></div>
+
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
