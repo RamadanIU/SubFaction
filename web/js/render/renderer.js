@@ -69,11 +69,12 @@ export class Renderer {
     if (e.dead || e.carriedBy != null) return false;
     const game = this.game;
     if (e.team === this.team) return true;
-    if (typeof FogMod.isEntityVisibleTo === 'function') {
-      try { return !!FogMod.isEntityVisibleTo(game, e, this.team); } catch { /* запасной путь ниже */ }
-    }
+    // Сначала правило симуляции (то же, по которому стреляют: учитывает сонар/радар), затем мир.
     if (typeof Sim.isEntityVisible === 'function') {
       try { return !!Sim.isEntityVisible(game, this.team, e); } catch { /* запасной путь ниже */ }
+    }
+    if (typeof FogMod.isEntityVisibleTo === 'function') {
+      try { return !!FogMod.isEntityVisibleTo(game, e, this.team); } catch { /* запасной путь ниже */ }
     }
     if (!game.isVisible(this.team, e.x, e.y)) return false;
     if (e.def?.stealth) {
