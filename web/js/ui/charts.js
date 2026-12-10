@@ -199,6 +199,7 @@ export function lineChart(parent, opts) {
   }
 
   function pick(ev) {
+    if (!pad || !times.length) return -1; // ещё не отрисован (первое событие раньше разметки)
     const r = cv.getBoundingClientRect();
     const px = ev.clientX - r.left;
     if (px < pad.l - 10 || px > W - pad.r + 10) return -1;
