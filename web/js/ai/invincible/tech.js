@@ -14,18 +14,18 @@ export class InvTech extends Tech {
     const threat = F.incidents?.some((i) => i.site.home && i.power > 200);
     let reserve = 0;
     const wantT2 = !t2now && t >= p.t2Time - 30 && (inc >= p.t2Income || credits > 1600);
-    if (wantT2) reserve = 700;
+    if (wantT2 && !own.factories.some((f) => f.upgrading)) reserve = 400;
     if (busy) reserve = Math.max(reserve, 150);
     if (t >= p.extUpgradeTime && own.army.length >= 8 && own.extractors.some((e) => e.type === 'extractor' && !e.upgrading)) reserve = Math.max(reserve, 250);
     if (threat) reserve = 0;
     ai.reserve = reserve;
-    this.armyOk = own.army.length >= 8 && !ai.pressure;
+    this.armyOk = own.army.length >= 8 && (ai.enemyArmyPower || 0) < (ai.myArmyPower || 0) * 1.4;
     const maxUp = (credits > 2500 ? 3 : credits > 1000 ? 2 : 1) + (inc > 90 ? 1 : 0);
     if (busy >= maxUp) return;
     const up = (e) => { if (!e.upgrading && ai.issue({ type: 'upgrade', id: e.id })) { this.lastUp = t; return true; } return false; };
 
     // 1) первый завод T2
-    if (!t2now && t >= p.t2Time && (inc >= p.t2Income || credits > 1600) && credits > 200 && !threat) {
+    if (!t2now && t >= p.t2Time && (inc >= p.t2Income || credits > 1600) && !threat) {
       const prim = this.primaryFactory();
       if (prim && !prim.upgrading) { up(prim); return; }
     }
@@ -47,8 +47,8 @@ export class InvTech extends Tech {
     // 3) экстракторы: ближние и безопасные. Улучшение оплачивается по ходу работ — держим постоянно 1–2 в работе,
     //    как только армия не уступает врагу (иначе доход перестаёт расти, а враг свой улучшает).
     const extUp = own.extractors.filter((e) => e.upgrading).length;
-    const extSlots = (this.armyOk ? (inc > 90 ? 2 : 1) : 0) + (credits > 1500 ? 1 : 0);
-    if (t >= p.extUpgradeTime && extUp < extSlots && credits > 60 && !threat) {
+    const extSlots = (this.armyOk ? (inc > 90 ? 2 : 1) : (ai.pressure ? 0 : 1)) + (credits > 1500 ? 1 : 0);
+    if (t >= p.extUpgradeTime && extUp < extSlots && !threat) {
       let best = null, bd = Infinity;
       for (const e of own.extractors) {
         if (e.type !== 'extractor' || e.upgrading) continue;

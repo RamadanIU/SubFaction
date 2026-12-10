@@ -89,7 +89,8 @@ export function battle(A, B, healA = 0, healB = 0) {
   const tB = bDps > 0 ? aHpHit / Math.max(0.01, bDps - healA * 0.5) : Infinity;
   const sa = aDps * (aHpHit + healA * 20), sb = bDps * (bHpHit + healB * 20);
   let ratio;
-  if (sb <= 0) ratio = sa > 0 ? 99 : 1;
+  if (bHp <= 0) ratio = aHp > 0 ? 99 : 1;             // у цели никого
+  else if (sb <= 0) ratio = sa > 0 ? 99 : 1;
   else ratio = Math.min(99, sa / sb);
   if (tA < Infinity && tB === Infinity) ratio = 99;
   return { ratio, aDps, bDps, aHp, bHp, tA, tB };

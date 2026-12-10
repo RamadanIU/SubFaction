@@ -116,7 +116,7 @@ export class InvMilitary extends Military {
     const pw = surfacePower(this.enemyArmyKnown(null, 150));
     const dt = now - (this.peakT ?? now);
     this.peakT = now;
-    this.enemyPeak = Math.max(pw, (this.enemyPeak || 0) * Math.pow(0.5, dt / 240));
+    this.enemyPeak = Math.max(pw, (this.enemyPeak || 0) * Math.pow(0.5, dt / (KN.peakHL ?? 150)));
   }
 
   /**
@@ -273,6 +273,8 @@ export class InvMilitary extends Military {
     const move = this.moveClass(units);
     for (const inc of F.incidents) {
       if (!inc.ground && !(inc.naval && move === 'hover')) continue;
+      if (opts.minPow && inc.power < opts.minPow) continue;
+      if (opts.needUnits && !(inc.units || []).some((e) => !e.dead && e.def.move !== 'air')) continue;
       const p = this.incidentPoint(inc);
       const maxD = (opts.maxD || 0) + (inc.arty ? 500 : 0);
       if (opts.maxD && d2(p.x, p.y, opts.from?.x ?? c.x, opts.from?.y ?? c.y) > maxD * maxD) continue;
@@ -318,7 +320,8 @@ export class InvMilitary extends Military {
     }
     // 2) выезд на атакованный узел, если бой выигрывается
     if (sq.state !== 'attack' && sq.state !== 'siege') {
-      const inc = this.chooseIncident(units, c);
+      // мелкие стычки у форпостов — дело гарнизона, турелей и резерва; главная армия — на серьёзные угрозы
+      const inc = this.chooseIncident(units, c, { minPow: Math.max(KN.incMin ?? 180, pw * (KN.incFrac ?? 0.2)), needUnits: true });
       if (inc) { sq.state = 'intercept'; sq.incT = now; this.advance(sq, units, c, this.incidentPoint(inc)); return; }
       if (sq.state === 'intercept' && now - (sq.incT || 0) < 5) return;
     } else {
@@ -378,8 +381,8 @@ export class InvMilitary extends Military {
     const big = units.length >= 45 || (ai.credits > 3000 && units.length >= 25);
     const healthy = units.reduce((a, u) => a + u.hp / u.def.hp, 0) / units.length > 0.8;
     const minPw = Math.min(900, 300 + now * 0.5);
-    const raw = surfacePower(units);
-    const peakOk = raw >= (this.enemyPeak || 0) * (KN.peak ?? 1.4);
+    const raw = surfacePower(units.concat(this.members(this.reserve), this.members(this.defense), this.members(this.air)));
+    const peakOk = raw >= (this.enemyPeak || 0) * (KN.peak ?? 1.25);
     this.holdDbg = { ev: +ev.ratio.toFixed(2), armyEv: +armyEv.toFixed(2), raw: raw | 0, peak: (this.enemyPeak || 0) | 0, gathered, healthy, pw: pw | 0, n: units.length };
     if ((gathered || big) && healthy && pw >= minPw && peakOk && ((ev.ratio >= (KN.evA ?? 1.7) && armyEv >= (KN.armyA ?? 1.3)) || (big && ev.ratio >= 1.2))) {
       sq.state = 'attack'; sq.target = tgt; sq.startPower = pw; sq.launchedT = now;
