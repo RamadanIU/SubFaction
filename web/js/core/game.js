@@ -9,13 +9,13 @@ import { createMap } from '../world/maps.js';
 import { Pathfinder } from '../world/pathfinding.js';
 import { Fog } from '../world/fog.js';
 import { initSim, initEntity, updateSim, handleCommand, setupStart } from '../sim/index.js';
-import { AIController } from '../ai/ai.js';
+import { createAI } from '../ai/factory.js';
 
 export class Game {
   /**
    * cfg = {
    *   mapId: string, seed?: number,
-   *   players: [{ name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal' }],
+   *   players: [{ name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal'|'invincible' }],
    *   startCredits?, unitCap?, fog?, victory?, localPlayer?: number (по умолчанию 0)
    * }
    */
@@ -66,7 +66,7 @@ export class Game {
     this.rebuildSpatial();
     this.fog.update(this);
 
-    this.ais = this.players.filter((p) => p.isAI).map((p) => new AIController(this, p.id, p.difficulty));
+    this.ais = this.players.filter((p) => p.isAI).map((p) => createAI(this, p.id, p.difficulty));
   }
 
   // ---- События ----
