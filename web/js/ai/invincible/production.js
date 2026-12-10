@@ -46,6 +46,8 @@ export class InvProduction extends Production {
     if (ai.mode.island) return super.pickLand(f);
     const t2 = this.can(f, 'heavy_tank');
     const army = ai.own.army.length;
+    // беспокойщики: багги против строителей врага
+    if (ai.military.harass && ai.military.harass.ids.size < ai.military.harassWant() && this.armyCount(['scout_buggy']) < ai.military.harassWant() + 1) return 'scout_buggy';
     // рейдеры: с первых минут — по дальним экстракторам и строителям врага
     const directN = this.armyCount(['light_tank', 'heavy_tank']);
     if (KN.raid && ai.military.raidShort() > 0 && t > 70 && directN >= 2 && !ai.pressure) return t2 && ai.credits > 900 ? 'heavy_hover' : 'hover_tank';

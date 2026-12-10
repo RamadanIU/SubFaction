@@ -116,6 +116,7 @@ function suite(kind, seeds) {
       M.push({ map: 'crater', seed, ais: ['brutal', 'invincible@0.5', 'brutal', 'brutal'] });
     }
   } else if (kind === 'base') { add(['brutal@0.5', 'brutal']); }
+  else if (kind === 'pair') { const pr = String(process.env.INV_PAIR || 'invincible,brutal').split(','); add(pr); add([pr[1], pr[0]]); }
   else if (kind === 'random') { for (let i = 0; i < seeds * 2; i++) M.push({ map: 'random', seed: 500 + i, ais: i % 2 ? ['invincible@0.5', 'brutal'] : ['brutal', 'invincible@0.5'] }); }
   return M;
 }

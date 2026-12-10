@@ -65,7 +65,7 @@ export const PROFILES = {
   invincible: {
     stratPeriod: 0.5, tactPeriod: 0.2, skipChance: 0,
     builders: [5, 14], expandBuilders: 4, maxFactories: 7,
-    t2Time: 300, t2Income: 22, extUpgradeTime: 420, expTime: 900, expIncome: 55,
+    t2Time: 280, t2Income: 22, extUpgradeTime: 330, expTime: 900, expIncome: 55,
     waveMin: 520, waveGrow: 0.1, attackRatio: 1.35, retreatRatio: 1.15,
     micro: true, focusFire: true, multiProng: true, raid: 4,
     defenseQuota: 4, turrets: 3, queue: 2, incomeBonus: 0, scoutAgain: 75, sloppy: false,

@@ -24,6 +24,7 @@ import { summarize, battle, dpsVs, rangeVs, isTurret } from './combat.js';
 
 const RAIDERS = new Set(['hover_tank', 'heavy_hover']);
 // Флаги для экспериментов на стенде (в игре не используются).
+const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};
 const FLAGS = (typeof process !== 'undefined' && process.env?.INV_FLAGS) ? Object.fromEntries(process.env.INV_FLAGS.split(',').map((k) => [k, true])) : {};
 
 /** Сила против наземных целей (зенитки и истребители не в счёт: по танкам они не стреляют). */
@@ -45,6 +46,9 @@ export class InvMilitary extends Military {
     this.focusPoint = null;
     this._stageP = null; this._stagePT = -999;
     this.lastEval = null;
+    // «беспокойщики»: быстрые багги, сбивающие экспансию врага (его строители бросают работу при первом попадании)
+    this.harass = { role: 'harass', ids: new Set(), state: 'gather', target: null, orderT: -999, startPower: 0, lastC: null, lastMoveT: 0, banned: new Map(), launchedT: 0 };
+    this.squads.push(this.harass);
   }
 
   // ------------------------------------------------------------------ точки
@@ -94,6 +98,7 @@ export class InvMilitary extends Military {
     this.assign();
     this.updateRepairs();
     this.zoneStrategy();
+    if (!FLAGS.noHarass) this.harassStrategy();
     this.mainStrategy(this.main);
     this.reserveStrategy();
     this.guardStrategy();
@@ -200,6 +205,7 @@ export class InvMilitary extends Military {
       if (e.ai.sq || e.ai.repair) continue;
       const d = e.def;
       if (!isCombatDef(d)) continue;
+      if (e.type === 'scout_buggy') { this.add(this.harass, e); continue; }
       if (d.move === 'air') { this.add(this.air, e); continue; }
       if (d.move === 'sea') { this.add(this.navy, e); continue; }
       const canAttack = d.move === 'hover' ? ai.mode.hoverPath : ai.mode.landPath;
@@ -373,9 +379,9 @@ export class InvMilitary extends Military {
     const healthy = units.reduce((a, u) => a + u.hp / u.def.hp, 0) / units.length > 0.8;
     const minPw = Math.min(900, 300 + now * 0.5);
     const raw = surfacePower(units);
-    const peakOk = raw >= (this.enemyPeak || 0) * 1.4;
+    const peakOk = raw >= (this.enemyPeak || 0) * (KN.peak ?? 1.4);
     this.holdDbg = { ev: +ev.ratio.toFixed(2), armyEv: +armyEv.toFixed(2), raw: raw | 0, peak: (this.enemyPeak || 0) | 0, gathered, healthy, pw: pw | 0, n: units.length };
-    if ((gathered || big) && healthy && pw >= minPw && peakOk && ((ev.ratio >= 1.7 && armyEv >= 1.3) || (big && ev.ratio >= 1.2))) {
+    if ((gathered || big) && healthy && pw >= minPw && peakOk && ((ev.ratio >= (KN.evA ?? 1.7) && armyEv >= (KN.armyA ?? 1.3)) || (big && ev.ratio >= 1.2))) {
       sq.state = 'attack'; sq.target = tgt; sq.startPower = pw; sq.launchedT = now;
       sq.lastC = { x: c.x, y: c.y }; sq.lastMoveT = now; sq.retargetT = now;
       this.wave++; this.attacks++;
@@ -740,6 +746,114 @@ export class InvMilitary extends Military {
     }
     const air = this.members(this.air);
     if (air.length) this.airMicro(air);
+    if (this.harass.ids.size) this.harassMicro(this.members(this.harass));
+  }
+
+  // ------------------------------------------------------------------ беспокойщики
+  /** Нужное число багги-беспокойщиков (производство спрашивает). */
+  harassWant() {
+    const ai = this.ai, t = ai.game.time;
+    if (FLAGS.noHarass || ai.mode.island || !ai.mode.landPath) return 0;
+    if (t > (KN.hEnd ?? 900)) return 0;
+    return t < 420 ? (KN.h1 ?? 3) : (KN.h2 ?? 2);
+  }
+
+  /** Безопасна ли точка для багги: нет вооружённой наземной силы врага (техника — по свежим данным, турели — по памяти). */
+  harassDanger(x, y, r = 300) {
+    const now = this.ai.game.time, r2 = r * r;
+    let p = 0;
+    for (const m of this.ai.intel.mem.values()) {
+      if (!m.armed || m.def.canBuild) continue;
+      if (!m.building && now - m.seen > 12) continue;
+      if (m.building && (m.built ?? 1) < 1) continue;
+      if (!stats(m.def).surface) continue;
+      if (d2(m.x, m.y, x, y) > r2) continue;
+      p += stats(m.def).power;
+    }
+    return p;
+  }
+
+  /**
+   * Каждый багги работает сам: цель — строитель врага (одно попадание — и он бросает стройку, а месторождение
+   * у него «под запретом»), затем стройки экстракторов, затем объезд ничейных месторождений у врага.
+   */
+  harassStrategy() {
+    const ai = this.ai, now = ai.game.time, intel = ai.intel;
+    const units = this.members(this.harass);
+    if (!units.length) return;
+    const taken = new Set();
+    for (const u of units) {
+      if (u.ai.micro && now < u.ai.micro) continue;
+      if (u.hp < u.def.hp * 0.35) { if (!this.sendRepair(u)) { const h = this.homeStage(); ai.issue({ type: 'move', ids: [u.id], x: h.x, y: h.y }); } continue; }
+      let best = null, bs = Infinity;
+      for (const r of intel.mem.values()) {
+        const builder = !r.building && r.def.canBuild && now - r.seen < 8;
+        const site = r.building && r.def.placement === 'pool' && (r.built ?? 1) < 1;
+        if (!builder && !site) continue;
+        if (taken.has(r.id) || (this.harass.banned.get(r.id) || 0) > now) continue;
+        if (this.harassDanger(r.x, r.y) > 0) continue;
+        let s = dist(u.x, u.y, r.x, r.y) - (builder ? 400 : 0);
+        if (s < bs) { bs = s; best = { x: r.x, y: r.y, id: r.id }; }
+      }
+      if (!best) {
+        // объезд месторождений: давно не виденные, не наши, без угрозы; ближе к врагу — лучше
+        const eb = this.focusPoint;
+        for (const pool of ai.map.pools) {
+          const cx = Math.floor(pool.x / 320), cy = Math.floor(pool.y / 320);
+          const age = now - (intel.seenAt[cy * intel.gw + cx] ?? -1e9);
+          if (age < 20) continue;
+          if (ai.own.extractors.some((e) => d2(e.x, e.y, pool.x, pool.y) < 40 * 40)) continue;
+          if (this.harassDanger(pool.x, pool.y, 330) > 0) continue;
+          if (eb && d2(pool.x, pool.y, eb.x, eb.y) < 520 * 520) continue;
+          let s = dist(u.x, u.y, pool.x, pool.y) - Math.min(120, age) * 4;
+          if (eb) s += dist(pool.x, pool.y, eb.x, eb.y) * 0.4;
+          if (taken.has('p' + pool.id)) s += 800;
+          if (s < bs) { bs = s; best = { x: pool.x, y: pool.y, id: 'p' + pool.id }; }
+        }
+      }
+      if (!best) continue;
+      taken.add(best.id);
+      const dest = u.ai.dest;
+      if (dest && Math.abs(dest.x - best.x) < 30 && Math.abs(dest.y - best.y) < 30 && u.orders.length) continue;
+      u.ai.dest = { x: best.x, y: best.y, am: true };
+      ai.issue({ type: 'move', ids: [u.id], x: best.x, y: best.y, attackMove: true });
+    }
+  }
+
+  /** Кайтинг багги: от всего, что может по ним стрелять, — прочь; строители врага в зоне — огонь. */
+  harassMicro(units) {
+    const ai = this.ai, g = ai.game, team = ai.team, now = g.time;
+    for (const u of units) {
+      const near = g.query(u.x, u.y, 380, (e) => e.team !== team && e.owner >= 0 && e.carriedBy == null && g.areEnemies(ai.pid, e.owner) && isEntityVisibleTo(g, e, team));
+      if (!near.length) continue;
+      let threat = null, td = Infinity;
+      for (const e of near) {
+        if (!e.def.weapons?.length || e.def.canBuild || (e.def.isBuilding && e.built < 1)) continue;
+        const r = rangeVs(e.def, u.def);
+        if (!r) continue;
+        const d = Math.hypot(e.x - u.x, e.y - u.y) - r;
+        if (d < 90 && d < td) { td = d; threat = e; }
+      }
+      if (threat) {
+        const a = Math.atan2(u.y - threat.y, u.x - threat.x);
+        const np = ai.pf.nearestPassable('land', u.x + Math.cos(a) * 240, u.y + Math.sin(a) * 240, 8) || ai.home;
+        ai.issue({ type: 'move', ids: [u.id], x: np.x, y: np.y });
+        u.ai.micro = now + 1.5; u.ai.dest = null;
+        if (this.harass.target?.id) this.harass.banned.set(this.harass.target.id, now + 30);
+        continue;
+      }
+      if (u.ai.micro && now < u.ai.micro) continue;
+      let b = null, bd = Infinity;
+      for (const e of near) {
+        if (!e.def.canBuild || e.def.isBuilding) continue;
+        const d = d2(u.x, u.y, e.x, e.y);
+        if (d < bd) { bd = d; b = e; }
+      }
+      if (b && !(u.orders[0]?.type === 'attack' && u.orders[0].target === b.id)) {
+        ai.issue({ type: 'attack', ids: [u.id], target: b.id });
+        u.ai.dest = null;
+      }
+    }
   }
 
   tacticalSquad(sq, units) {
