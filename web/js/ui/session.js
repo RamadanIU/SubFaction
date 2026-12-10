@@ -12,6 +12,7 @@ import { Minimap } from './minimap.js';
 import { settings, qualityDpr, vibrate } from './settings.js';
 import { clearIconCache } from './unitInfo.js';
 import { StatsRecorder } from './stats.js';
+import * as Sim from '../sim/index.js';
 
 export const SPEEDS = [0.5, 1, 1.5, 2];
 export const SPEEDS_SPECTATOR = [0.5, 1, 2, 4, 8];
@@ -164,6 +165,7 @@ export class Session {
     }
     this.input.update(dt);
     this.camera.update(dt);
+    this.updateStrategic();
     this.renderer.render(dt, {
       selection: this.ctrl.selection,
       hpMode: settings.hpBars,
@@ -173,6 +175,14 @@ export class Session {
       box: this.input.box,
       markers: this.ctrl.markers,
       hoverId: this.input.hoverId,
+      mode: this.ctrl.mode,
+      patrolPts: this.ctrl.mode === 'patrol' ? this.ctrl.patrolPts : null,
+      cursor: this.input.mouse.overCanvas ? this.camera.toWorld(this.input.mouse.x, this.input.mouse.y) : null,
+      nukeRadius: Sim.NUKE?.radius || 340,
+      strategic: this.strategicView,
+      fogCanvas: this.strategicView && this.minimap.fogC?.width ? this.minimap.fogC : null,
+      events: this.ctrl.events,
+      revealAll: this.viewTeam == null,
     });
     this.minimap.render(t);
     this.hud.frame();
@@ -215,6 +225,34 @@ export class Session {
 
   requestPause() { this.app.openPause(this); }
 
+  /** Стратегический обзор: при максимальном отдалении скрыть HUD и показать карту значками (как мини-карту). */
+  updateStrategic() {
+    const cam = this.camera;
+    const enter = cam.strategicZoom;
+    if (!this.strategicView && cam.zoom <= enter + 1e-4) this.setStrategic(true);
+    else if (this.strategicView && cam.zoom > enter * 1.12) this.setStrategic(false);
+  }
+  setStrategic(on) {
+    if (!!this.strategicView === on) return;
+    this.strategicView = on;
+    document.body.classList.toggle('strategic-view', on);
+    this.hud.hideTip?.();
+    if (on) {
+      this.camera.margin = { l: 0, t: 0, r: 0, b: 0 };
+      this.camera.clamp();
+      this.minimap.fogT = 0; // обновить туман сразу
+    } else {
+      this.hud.cache.dockH = -1;
+      this.hud.measureDock();
+    }
+    this.hud.update(performance.now(), true);
+  }
+  /** Выйти из стратегического обзора, приблизив к точке мира. */
+  zoomInAt(wx, wy) {
+    this.camera.zoomTo(Math.max(0.85, this.camera.strategicZoom * 3), wx, wy);
+    this.audio.ui('click');
+  }
+
   /** Наблюдатель: смотреть глазами игрока pid (туман его команды) или всё сразу (null). */
   setView(pid) {
     const p = pid == null ? null : this.game.players[pid];
@@ -250,7 +288,7 @@ export class Session {
     this.stats?.detach();
     for (const f of this._offs) f();
     this.detachAudio?.();
-    document.body.classList.remove('paused', 'mode-on', 'cur-cross', 'cur-place', 'cur-grab', 'spectator', 'no-sel', 'dock-collapsed');
+    document.body.classList.remove('paused', 'mode-on', 'cur-cross', 'cur-place', 'cur-grab', 'spectator', 'no-sel', 'dock-collapsed', 'mode-nuke', 'strategic-view');
     const ctx = this.canvas.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);

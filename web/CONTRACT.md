@@ -61,6 +61,10 @@ game.time (с), game.tick, game.over, game.winnerTeam, game.localPlayer
 | `constructed` | e (здание достроено) | симуляция |
 | `produced` | e, factory | симуляция |
 | `upgraded` | e | симуляция |
+| `ammoReady` | silo (ракета/перехватчик загружены) | симуляция |
+| `nukeLaunched` | projectile, silo | симуляция |
+| `nukeIntercepted` | projectile, antinuke | симуляция |
+| `nukeDetonated` | projectile | симуляция |
 | `fire` | e, weaponIndex | симуляция (для звука/вспышек) |
 | `notify` | playerId, text, kind ('attack'\|'info'\|'error'\|'done') | симуляция/ИИ |
 | `playerDefeated` | player | ядро |
@@ -96,12 +100,14 @@ game.time (с), game.tick, game.over, game.winnerTeam, game.localPlayer
   requires?: [keys],                   // нужно иметь хотя бы одно из зданий
   transport?: { capacity, accepts:['land','hover'] },
   repairRate?, repairRadius?,          // ремонтный пункт / инженер
+  ammoCap?, launcher?: 'nuke'|'antinuke', interceptRange?,  // ракетные шахты: ёмкость, тип, радиус защиты ПРО
+  isAmmo?: true,                       // «боезапас» шахты (category 'ammo'): не юнит, увеличивает e.ammo шахты
   stealth?: true,                      // подлодка: видна только вблизи
   sprite: 'id для render/sprites.js',
 }
 ```
 ### Обязательный состав (ключи фиксированы — по ним работают ИИ и интерфейс)
-**Здания:** `hq` (ЦК, строит builder, доход, слабая самозащита), `extractor` → `extractor_t2` (на месторождении), `land_factory` → `land_factory_t2`, `air_factory` → `air_factory_t2`, `shipyard` → `shipyard_t2` (на воде), `exp_factory` (экспериментальный цех, requires любой завод T2), `turret_gun` → `turret_gun_t2`, `turret_aa`, `turret_artillery` (T2), `turret_naval` (на воде), `fabricator` (дорогой генератор кредитов), `repair_bay`, `radar`.
+**Здания:** `hq` (ЦК, строит builder, доход, слабая самозащита), `extractor` → `extractor_t2` (на месторождении), `land_factory` → `land_factory_t2`, `air_factory` → `air_factory_t2`, `shipyard` → `shipyard_t2` (на воде), `exp_factory` (экспериментальный цех, requires любой завод T2), `turret_gun` → `turret_gun_t2` → `turret_gun_t3`, `turret_aa` → `turret_aa_t2` → `turret_aa_t3`, `turret_artillery` (T2) → `turret_artillery_t3`, `turret_naval` → `turret_naval_t2` → `turret_naval_t3` (на воде), `extractor_t2` → `extractor_t3`, `nuke_silo` (T3, requires `exp_factory`, 2 ракеты `nuke_missile`), `antinuke` (ПРО, T2, в 4 раза дешевле, 10 перехватчиков `antinuke_missile`), `fabricator` (дорогой генератор кредитов), `repair_bay`, `radar`.
 **Наземные (land_factory):** `builder`, `scout_buggy`, `light_tank`, `artillery`, `aa_vehicle`, `hover_tank` (ховер, амфибия); **T2:** `heavy_tank`, `mlrs`, `heavy_hover`, `combat_engineer` (строитель+ремонт, с оружием), `apc` (наземный транспорт).
 **Авиация (air_factory):** `air_scout`, `gunship`, `interceptor` (только по воздуху), `air_transport` (перевозит наземных); **T2:** `bomber`, `heavy_gunship`.
 **Флот (shipyard):** `amph_builder` (строитель-амфибия), `gunboat`, `frigate`, `submarine` (скрытная, только по кораблям/подлодкам), `sea_transport`; **T2:** `missile_cruiser` (ПВО + ракеты по земле), `battleship`.
@@ -114,7 +120,7 @@ game.time (с), game.tick, game.over, game.winnerTeam, game.localPlayer
 {type:'move',    ids:[...], x, y, queue?:bool, attackMove?:bool}   // строй/разброс точек назначения — на симуляции
 {type:'attack',  ids, target}                                       // target — id
 {type:'stop',    ids}
-{type:'patrol',  ids, x, y}
+{type:'patrol',  ids, x, y, points?:[{x,y}], queue?}                // points — маршрут (до 32 точек, по кругу); без points — туда-обратно до x,y
 {type:'guard',   ids, target}                                       // сопровождать/охранять
 {type:'build',   ids, unit, x, y, queue?}                           // строители ставят здание unit (центр x,y, снап — симуляция через map.snapBuilding)
 {type:'unplan',  ids, unit, x, y}                                   // убрать из очереди строителей ещё не начатую постройку (план)
@@ -126,6 +132,7 @@ game.time (с), game.tick, game.over, game.winnerTeam, game.localPlayer
 {type:'load',    ids, target}                                       // посадить ids в транспорт target
 {type:'unload',  id, x, y}
 {type:'sell',    id}                                                // продать/разобрать здание (возврат 50%)
+{type:'launch',  id, x, y}                                          // пуск ядерной ракеты из шахты id в точку x,y (любое место карты)
 ```
 Проверки владельца/денег/требований — в симуляции; при невозможности вернуть `false` и (для живого игрока) `emit('notify', pid, 'Недостаточно кредитов', 'error')`.
 Экономика: стоимость списывается **постепенно** по ходу производства/строительства; нет денег — прогресс стоит.
@@ -168,6 +175,7 @@ onMapChanged(tx, ty, w, h)
 
 ## Рендер
 Кадр (`render/renderer.js`, «Интерфейс»): очистка → `camera.applyTo(ctx)` → terrain.draw → сущности по слоям (sub → sea → ground-здания → ground-юниты) через `drawEntity` → `drawProjectiles` → air через `drawEntity` → `drawEffects` → terrain.drawFog → оверлеи выделения/HP/призрак постройки (UI).
+Стратегический обзор (`renderStrategic`): при `camera.zoom <= camera.strategicZoom` (максимальное отдаление) сессия ставит `body.strategic-view` (HUD скрыт), рендер рисует обзорную карту, туман миникарты и иконки `ui/mapIcons.js` (`getMapIcon(type, color, size, dpr)`) вместо спрайтов.
 `render/sprites.js` («Симуляция»):
 ```
 preloadSprites(game)                         // предрендер спрайтов в offscreen canvas по типу и цвету

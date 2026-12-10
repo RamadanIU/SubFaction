@@ -8,6 +8,7 @@ import { Session } from './session.js';
 import { mapBaseCanvas } from './minimap.js';
 import { fmtTime, fmtNum } from './unitInfo.js';
 import { Report } from './report.js';
+import * as Upd from './updater.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -37,6 +38,7 @@ export class App {
     this.lastCfg = null;
     this.bindMenu();
     this.bindSettings();
+    this.bindUpdater();
     this.initSkirmish();
     this.bindOverlay();
     this.bindPWA();
@@ -71,7 +73,7 @@ export class App {
   show(name) {
     $$('#menu .screen').forEach((s) => s.classList.toggle('active', s.dataset.screen === name));
     if (name === 'skirmish') this.renderSkirmish();
-    if (name === 'settings') this.syncSettingsForm();
+    if (name === 'settings') { this.syncSettingsForm(); this.syncUpdater(); }
   }
   go(name) { this.stack.push(name); this.show(name); }
   back() {
@@ -87,6 +89,8 @@ export class App {
       case 'fullscreen': this.toggleFullscreen(); break;
       case 'install': this.installPrompt?.prompt?.(); break;
       case 'reset-settings': resetSettings(); this.syncSettingsForm(); break;
+      case 'gh-update': this.ghUpdate(); break;
+      case 'gh-reset': this.ghReset(); break;
       case 'resume': this.closeOverlay(); break;
       case 'ingame-settings': this.openIngameSettings(); break;
       case 'howto-ingame': this.openIngameSettings('howto'); break;
@@ -127,6 +131,81 @@ export class App {
         if (key === 'uiScale' && this.session) setTimeout(() => this.session?.hud.layout(), 50);
       });
     }
+  }
+  // ---------------------------------------------------------------- обновление из GitHub
+  bindUpdater() {
+    const cfg = Upd.loadUpdateCfg();
+    $('#upd-repo').value = cfg.repo; $('#upd-branch').value = cfg.branch; $('#upd-token').value = cfg.token;
+    for (const id of ['#upd-repo', '#upd-branch', '#upd-token']) $(id).addEventListener('change', () => Upd.saveUpdateCfg(this.updCfg()));
+    this.updBusy = false;
+    this.syncUpdater();
+  }
+  updCfg() { return { repo: $('#upd-repo').value.trim(), branch: $('#upd-branch').value.trim(), token: $('#upd-token').value.trim() }; }
+  updStatus(text, cls = '') { const el = $('#upd-status'); el.textContent = text; el.className = 'upd-status' + (cls ? ' ' + cls : ''); delete el.dataset.hint; }
+  updProgress(f) {
+    const bar = $('#upd-bar');
+    bar.hidden = f == null;
+    if (f != null) bar.firstElementChild.style.width = Math.round(f * 100) + '%';
+  }
+  syncUpdater() {
+    const m = Upd.installedMeta();
+    $('#upd-cur').textContent = m
+      ? `v${Upd.APP_VERSION} · GitHub ${m.branch}@${m.sha.slice(0, 7)}${m.date ? ' · ' + Upd.fmtDate(m.date) : ''}`
+      : `v${Upd.APP_VERSION} · сервер`;
+    $('#upd-reset').textContent = m ? 'Вернуть версию сервера' : 'Перезагрузить с сервера';
+    const v = $('#app-version'); if (v) v.textContent = Upd.versionLabel() + ' · офлайн-готово';
+    // подсказка без Service Worker (пересчитывается при каждом открытии: SW мог подключиться позже)
+    const st = $('#upd-status');
+    if (!this.updBusy && (!st.textContent || st.dataset.hint)) {
+      const hint = Upd.canOverride() ? '' : 'Установка из GitHub доступна, когда игра открыта по HTTPS (офлайн-режим). Сейчас можно только перезагрузить с сервера.';
+      this.updStatus(hint);
+      if (hint) st.dataset.hint = '1';
+    }
+  }
+  async ghUpdate() {
+    if (this.updBusy) return;
+    const cfg = this.updCfg();
+    Upd.saveUpdateCfg(cfg);
+    this.updBusy = true; $('#upd-panel').classList.add('busy');
+    this.updProgress(null);
+    try {
+      this.updStatus('Проверка GitHub…');
+      const latest = await Upd.checkLatest(cfg);
+      const m = Upd.installedMeta();
+      const desc = `${cfg.branch}@${latest.sha.slice(0, 7)}${latest.date ? ' · ' + Upd.fmtDate(latest.date) : ''}${latest.message ? '\n«' + latest.message + '»' : ''}`;
+      if (m && m.sha === latest.sha && m.repo === cfg.repo && await Upd.overrideActive()) {
+        this.updStatus('Установлена последняя версия: ' + desc, 'ok');
+        return;
+      }
+      if (!Upd.canOverride()) throw new Error('Найдена версия ' + desc + '\nУстановить её можно только когда игра открыта по HTTPS (офлайн-режим, Service Worker).');
+      this.updProgress(0);
+      const meta = await Upd.installFromGitHub(cfg, latest, (d, t, txt) => { this.updStatus(txt); this.updProgress(t ? d / t : 0); });
+      this.updProgress(1);
+      this.updStatus(`Установлено: ${desc}\nФайлов: ${meta.files}. Перезапуск…`, 'ok');
+      this.syncUpdater();
+      this.reloadSoon();
+    } catch (err) {
+      this.updProgress(null);
+      this.updStatus(err?.message || String(err), 'err');
+    } finally {
+      this.updBusy = false; $('#upd-panel').classList.remove('busy');
+    }
+  }
+  async ghReset() {
+    if (this.updBusy) return;
+    if (!navigator.onLine) { this.updStatus('Нет сети: версию сервера сейчас не загрузить.', 'err'); return; }
+    this.updBusy = true; $('#upd-panel').classList.add('busy');
+    this.updStatus('Очистка кэша…');
+    try { await Upd.resetToServer(); } catch { /* ignore */ }
+    this.updStatus('Загрузка версии сервера…', 'ok');
+    this.updBusy = false; $('#upd-panel').classList.remove('busy');
+    this.syncUpdater();
+    this.reloadSoon();
+  }
+  reloadSoon() {
+    const go = () => setTimeout(() => location.reload(), 600);
+    if (this.session) this.confirm('Перезапустить игру?', 'Новая версия загрузится после перезапуска. Текущий бой будет потерян.', go);
+    else go();
   }
   paintRange(inp) {
     const p = (inp.value - inp.min) / (inp.max - inp.min) * 100;

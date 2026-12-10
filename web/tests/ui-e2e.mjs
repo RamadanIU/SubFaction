@@ -261,6 +261,8 @@ async function runPhone(dev, label) {
   check(await page.evaluate(() => window.__session.ctrl.placement?.key === 'land_factory'), 'режим постройки');
   check(await page.locator('#place-ctl').isVisible(), 'кнопки ✓/✗ показаны');
   const spot = await findFactorySpot(page);
+  // подсказка «поверните телефон» может лечь поверх призрака (карты canyon/crater) — закрываем, как игрок
+  await page.evaluate(() => { const h = document.getElementById('rotate-hint'); if (h) h.hidden = true; });
   // ставим камеру так, чтобы место было в центре, и тянем призрак пальцем от его текущей позиции
   await focus(page, spot.x, spot.y);
   const ghost = await page.evaluate(() => { const s = window.__session; const pl = s.ctrl.placement; return s.camera.toScreen(pl.x, pl.y); });

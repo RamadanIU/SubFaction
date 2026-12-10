@@ -11,6 +11,7 @@ const pool = [];
 const live = [];
 let lastFxId = 0, lastGame = null, lastT = 0, frameDt = 1 / 60;
 let craters = [];
+let nukes = [];   // ядерные вспышки: {x, y, R, t0}
 export let quality = 1; // 0.5 — экономный режим (меньше частиц)
 export function setEffectsQuality(q) { quality = q; }
 
@@ -108,7 +109,7 @@ function addCrater(x, y, s) {
 }
 
 function consumeEffects(game) {
-  if (game !== lastGame) { lastGame = game; lastFxId = 0; craters = []; live.length = 0; }
+  if (game !== lastGame) { lastGame = game; lastFxId = 0; craters = []; nukes = []; live.length = 0; }
   let maxId = lastFxId;
   for (const f of game.effects) {
     if (f.id <= lastFxId) continue;
@@ -124,10 +125,71 @@ function consumeEffects(game) {
       case 'build': for (let i = 0; i < 10; i++) emitDust(f.x + rnd(-14, 14) * f.size, f.y + rnd(-14, 14) * f.size, f.size); break;
       case 'sell': for (let i = 0; i < 14; i++) emitDust(f.x + rnd(-16, 16) * f.size, f.y + rnd(-16, 16) * f.size, f.size * 1.4); break;
       case 'smoke': emitSmoke(f.x, f.y, f.size); break;
+      case 'nuke': spawnNuke(f.x, f.y, f.radius || 340); break;
       default: break;
     }
   }
   lastFxId = maxId;
+}
+
+function spawnNuke(x, y, R) {
+  nukes.push({ x, y, R, t0: performance.now() / 1000 });
+  P('flash', x, y, 0, 0, 0.9, R * 0.6, R * 1.2);
+  for (let k = 0; k < 3; k++) { const s = P('shock', x, y, 0, 0, 1.2 + k * 0.5, 10, R * (1.2 - k * 0.25)); setc(s, k === 1 ? 1 : 0); }
+  for (let i = 0; i < 70; i++) {
+    const a = Math.random() * TAU, v = rnd(30, 260);
+    P('fire', x + Math.cos(a) * rnd(0, R * 0.25), y + Math.sin(a) * rnd(0, R * 0.25), Math.cos(a) * v, Math.sin(a) * v, rnd(1.2, 3.2), rnd(14, 34), 22);
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * TAU, v = rnd(20, 160);
+    P('smoke', x + Math.cos(a) * rnd(0, R * 0.5), y + Math.sin(a) * rnd(0, R * 0.5), Math.cos(a) * v, Math.sin(a) * v, rnd(4, 8), rnd(16, 36), 16);
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * TAU, v = rnd(200, 520);
+    P('spark', x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(0.5, 1.4), rnd(1.5, 3));
+  }
+  for (let i = 0; i < 24; i++) spawnDebris(x + rnd(-R, R) * 0.6, y + rnd(-R, R) * 0.6, 1.6);
+  for (let i = 0; i < 10; i++) addCrater(x + rnd(-R, R) * 0.55, y + rnd(-R, R) * 0.55, rnd(2, 4));
+  addCrater(x, y, R / 10);
+}
+
+/** Огненный шар, ударная волна и «гриб» ядерного взрыва (поверх частиц). */
+function drawNukes(ctx) {
+  if (!nukes.length) return;
+  const now = performance.now() / 1000;
+  nukes = nukes.filter((n) => now - n.t0 < 10);
+  for (const n of nukes) {
+    const a = now - n.t0, R = n.R;
+    if (a < 2.2) {
+      const r = R * (0.2 + 1.5 * Math.min(1, a / 1.6));
+      ctx.globalAlpha = 0.55 * (1 - a / 2.2);
+      ctx.strokeStyle = '#fff3d6'; ctx.lineWidth = 6 + 10 * (1 - a / 2.2);
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, TAU); ctx.stroke();
+      ctx.globalAlpha = 0.18 * (1 - a / 2.2);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, TAU); ctx.fill();
+    }
+    if (a > 0.6) {
+      const k = Math.min(1, (a - 0.6) / 3), fade = a > 6 ? Math.max(0, 1 - (a - 6) / 4) : 1;
+      ctx.globalAlpha = 0.55 * k * fade;
+      blob(ctx, soft('#3b3430'), n.x + a * 4, n.y - a * 6, R * (0.35 + 0.45 * k));
+      ctx.globalAlpha = 0.35 * k * fade;
+      blob(ctx, soft('#6b5b4f'), n.x + a * 6, n.y - a * 9, R * (0.25 + 0.3 * k));
+    }
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (const n of nukes) {
+    const a = now - n.t0, R = n.R;
+    if (a < 0.35) { ctx.globalAlpha = 1 - a / 0.35; blob(ctx, soft('#ffffff', 0.2), n.x, n.y, R * 2.2); }
+    if (a < 5) {
+      const f = 1 - a / 5;
+      ctx.globalAlpha = 0.9 * f;
+      blob(ctx, soft(a < 1.2 ? '#fff1c4' : '#ffb347', 0.15), n.x, n.y, R * (0.35 + 0.35 * Math.min(1, a / 0.8)));
+      ctx.globalAlpha = 0.6 * f;
+      blob(ctx, soft('#ff5a1f'), n.x, n.y, R * (0.6 + 0.5 * Math.min(1, a / 1.2)));
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 }
 
 function isWaterAt(game, x, y) { const t = game.map.terrainAt(x, y); return t === 0 || t === 1; }
@@ -246,6 +308,7 @@ export function drawEffectsImpl(ctx, game) {
   }
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
+  drawNukes(ctx);
 }
 
 // ---- снаряды ----
@@ -264,6 +327,8 @@ export function drawProjectilesImpl(ctx, game) {
   for (let i = 0; i < arr.length; i++) {
     const p = arr[i];
     if (p.dead || p.hidden) continue;
+    if (p.kind === 'nuke') { drawNukeMissile(ctx, p, team, dt); continue; }      // стратегические ракеты видны всем
+    if (p.kind === 'interceptor') { drawInterceptor(ctx, p, dt); continue; }
     if (team != null && p.team !== team && !game.isVisible(team, p.x, p.y)) continue;
     const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
     switch (p.kind) {
@@ -357,4 +422,66 @@ export function drawProjectilesImpl(ctx, game) {
       }
     }
   }
+}
+
+// ---- стратегические ракеты ----
+function drawNukeMissile(ctx, p, team, dt) {
+  const now = performance.now() / 1000;
+  // метка цели: пульсирующий круг поражения и обратный отсчёт
+  const left = Math.max(0, p.dur - p.t);
+  const R = 340;
+  const enemy = team != null && p.team !== team;
+  const col = enemy ? '255,70,50' : '255,170,60';
+  const pulse = 0.5 + 0.5 * Math.sin(now * 9);
+  ctx.save();
+  ctx.globalAlpha = 0.10 + 0.06 * pulse;
+  ctx.fillStyle = `rgb(${col})`; ctx.beginPath(); ctx.arc(p.tx, p.ty, R, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.55 + 0.35 * pulse;
+  ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 4; ctx.setLineDash([22, 14]); ctx.lineDashOffset = now * 60;
+  ctx.beginPath(); ctx.arc(p.tx, p.ty, R, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.tx, p.ty, R * 0.56, 0, TAU); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.font = '800 34px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  const txt = '☢ ' + left.toFixed(1);
+  ctx.strokeText(txt, p.tx, p.ty); ctx.fillStyle = `rgb(${col})`; ctx.fillText(txt, p.tx, p.ty);
+  ctx.restore();
+  // тень на земле
+  const sc = 1 + p.z / 260;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(p.x + p.z * 0.3, p.y + p.z * 0.45, 9 * sc, 3.5 * sc, p.ang, 0, TAU); ctx.fill();
+  // след
+  const launch = p.t < 2.4;
+  const ang = launch ? -Math.PI / 2 : p.ang;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const n = Math.min(4, Math.round(dt * 90) + 1);
+  for (let q = 0; q < n; q++) emitTrail(p.x - ca * (12 + q * 5) * sc + rnd(-2, 2), p.y - sa * (12 + q * 5) * sc + rnd(-2, 2), 2.2 * sc);
+  ctx.save(); ctx.translate(p.x, p.y - (launch ? p.z * 0.4 : 0)); ctx.rotate(ang);
+  ctx.scale(sc, sc);
+  ctx.fillStyle = '#ecebe5'; ctx.beginPath(); ctx.ellipse(0, 0, 13, 3.4, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#3c3f3a'; ctx.beginPath(); ctx.ellipse(9, 0, 5, 3.1, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#8b8f86'; ctx.fillRect(-13, -5.5, 4, 11);
+  ctx.fillStyle = '#f2c21b'; ctx.beginPath(); ctx.arc(-1, 0, 2.1, 0, TAU); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  const fl = 10 + Math.random() * 10;
+  const g = ctx.createLinearGradient(-13 - fl, 0, -13, 0);
+  g.addColorStop(0, 'rgba(255,90,20,0)'); g.addColorStop(1, 'rgba(255,230,150,1)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-13, -3); ctx.lineTo(-13 - fl, 0); ctx.lineTo(-13, 3); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+}
+
+function drawInterceptor(ctx, p, dt) {
+  const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
+  const sc = 1 + p.z / 300;
+  const n = Math.min(3, Math.round(dt * 80) + 1);
+  for (let q = 0; q < n; q++) emitTrail(p.x - ca * (6 + q * 4), p.y - sa * (6 + q * 4), 1.4 * sc);
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang); ctx.scale(sc, sc);
+  ctx.fillStyle = '#d6dbe0'; ctx.fillRect(-7, -1.5, 11, 3);
+  ctx.fillStyle = '#2f6fd6'; ctx.fillRect(2, -1.5, 3, 3);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgba(150,210,255,0.95)'; ctx.beginPath(); ctx.moveTo(-7, -1.2); ctx.lineTo(-15 - Math.random() * 6, 0); ctx.lineTo(-7, 1.2); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
 }

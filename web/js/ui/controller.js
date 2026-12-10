@@ -7,7 +7,8 @@ import * as Sim from '../sim/index.js';
 
 export const MODE_TEXT = {
   amove: 'Атака-движение: укажите точку',
-  patrol: 'Патруль: укажите точку',
+  patrol: 'Патруль: укажите точки маршрута',
+  nuke: 'Ядерный удар: укажите цель на карте',
   guard: 'Охрана: выберите своего юнита',
   rally: 'Точка сбора: укажите место',
   unload: 'Высадка: укажите место',
@@ -23,7 +24,9 @@ export class Controller {
     this.team = session.game.players[this.pid]?.team ?? null;
     this.selection = new Set();
     this.groups = Array.from({ length: 10 }, () => []);
-    this.mode = null;           // 'amove'|'patrol'|'guard'|'rally'|'unload'|'attack'
+    this.mode = null;           // 'amove'|'patrol'|'guard'|'rally'|'unload'|'attack'|'nuke'
+    this.patrolPts = [];        // маршрут патруля, который сейчас ставит игрок [{x,y}]
+    this.patrolQueue = false;
     this.placement = null;      // {key, def, x, y, valid, builders}
     this.planMode = !!settings.buildPlan; // «+»: после постройки режим не сбрасывается, здания встают в очередь
     this.planLog = [];          // поставленные в текущем сеансе постройки [{key, x, y, ids}] — для «↶»
@@ -267,11 +270,88 @@ export class Controller {
   setMode(m) {
     if (this.placement) this.cancelPlacement();
     if (m && !this.own().length) return;
+    // повторное нажатие «Патруль» с уже поставленными точками — запустить маршрут
+    if (m === 'patrol' && this.mode === 'patrol' && this.patrolPts.length) { this.finishPatrol(); return; }
     this.mode = this.mode === m ? null : m;
+    this.patrolPts = []; this.patrolQueue = false;
+    if (this.mode === 'nuke' && !this.nukeSilos().some((s) => s.ammo > 0)) {
+      this.mode = null;
+      this.s.hud?.toast('В шахте нет ракет — закажите ракету', 'error');
+      this.s.audio?.ui('error');
+      this.changed();
+      return;
+    }
     this.s.audio?.ui('click');
     this.changed();
   }
-  cancelMode() { if (this.mode) { this.mode = null; this.changed(); } }
+  cancelMode() { if (this.mode) { this.mode = null; this.patrolPts = []; this.patrolQueue = false; this.changed(); } }
+
+  /** Текст баннера режима (с учётом маршрута патруля). */
+  modeText(touchy = false) {
+    const m = this.mode;
+    if (!m) return '';
+    if (m === 'patrol') {
+      const n = this.patrolPts.length;
+      if (!n) return 'Патруль: укажите точки маршрута';
+      return `Маршрут патруля: точек ${n}` + (touchy ? ' · добавьте ещё или «Готово»' : ' · ЛКМ — ещё точка, ПКМ/Enter — готово');
+    }
+    if (m === 'nuke') {
+      const n = this.nukeSilos().reduce((a, s) => a + (s.ammo || 0), 0);
+      return `Ядерный удар: укажите цель · ракет ${n}`;
+    }
+    return MODE_TEXT[m] || '';
+  }
+
+  // ---------------- патруль по маршруту ----------------
+  addPatrolPoint(wx, wy, keep = false) {
+    const pts = this.patrolPts;
+    // нажатие на первую точку замыкает маршрут
+    if (pts.length >= 2) {
+      const z = this.s.camera.zoom;
+      if (Math.hypot(pts[0].x - wx, pts[0].y - wy) * z < 22) { this.finishPatrol(); return; }
+    }
+    const last = pts[pts.length - 1];
+    if (last && Math.hypot(last.x - wx, last.y - wy) * this.s.camera.zoom < 8) return; // двойной клик — та же точка
+    if (pts.length >= 24) { this.s.hud?.toast('Слишком много точек маршрута', 'info'); return; }
+    pts.push({ x: wx, y: wy });
+    if (keep) this.patrolQueue = true;
+    this.mark(wx, wy, 'patrol');
+    this.s.audio?.ui('click');
+    vibrate(8);
+    this.changed();
+  }
+  undoPatrolPoint() {
+    if (!this.patrolPts.length) return false;
+    this.patrolPts.pop();
+    this.s.audio?.ui('cancel');
+    this.changed();
+    return true;
+  }
+  finishPatrol() {
+    const pts = this.patrolPts;
+    const ids = this.mobileIds();
+    let ok = false;
+    if (pts.length && ids.length) {
+      const last = pts[pts.length - 1];
+      ok = this.issue({ type: 'patrol', ids, points: pts.map((p) => ({ x: p.x, y: p.y })), x: pts[0].x, y: pts[0].y, queue: this.patrolQueue }, { x: last.x, y: last.y, kind: 'amove' });
+      this.feedback(ok, 'attack');
+      if (ok) this.s.hud?.toast(`Патруль: маршрут из ${pts.length + 1} точек`, 'info');
+    }
+    this.mode = null; this.patrolPts = []; this.patrolQueue = false;
+    this.changed();
+    return ok;
+  }
+
+  // ---------------- стратегическое оружие ----------------
+  nukeSilos(list = this.own()) { return list.filter((e) => e.def?.launcher === 'nuke' && (e.built ?? 1) >= 1); }
+  launchNuke(wx, wy) {
+    const silos = this.nukeSilos().filter((s) => s.ammo > 0).sort((a, b) => (a.launchReady || 0) - (b.launchReady || 0));
+    if (!silos.length) { this.s.hud?.toast('В шахте нет ракет', 'error'); this.s.audio?.ui('error'); return false; }
+    const ok = this.issue({ type: 'launch', id: silos[0].id, x: wx, y: wy }, { x: wx, y: wy, kind: 'attack' });
+    this.feedback(ok, 'attack');
+    if (ok) vibrate([40, 60, 40]);
+    return ok;
+  }
   // Применить режим в точке. Возвращает true, если режим «съел» действие.
   applyMode(wx, wy, target, keep = false) {
     const m = this.mode;
@@ -280,7 +360,16 @@ export class Controller {
     const ids = this.mobileIds(own);
     let ok = false;
     if (m === 'amove') ok = ids.length && this.issue({ type: 'move', ids, x: wx, y: wy, attackMove: true, queue: keep }, { x: wx, y: wy, kind: 'amove' });
-    else if (m === 'patrol') ok = ids.length && this.issue({ type: 'patrol', ids, x: wx, y: wy, queue: keep }, { x: wx, y: wy, kind: 'amove' });
+    else if (m === 'patrol') {
+      if (!ids.length) { this.cancelMode(); return true; }
+      this.addPatrolPoint(wx, wy, keep);
+      return true;
+    } else if (m === 'nuke') {
+      ok = this.launchNuke(wx, wy);
+      // ещё ракеты — режим остаётся с Shift
+      if (!keep || !this.nukeSilos().some((s) => s.ammo > 0)) { this.mode = null; this.changed(); }
+      return true;
+    }
     else if (m === 'guard') {
       if (target && target.owner === this.pid) ok = ids.length && this.issue({ type: 'guard', ids, target: target.id }, { x: target.x, y: target.y, kind: 'assist' });
       else { this.s.hud?.toast('Выберите своего юнита или здание', 'error'); this.s.audio?.ui('error'); return true; }

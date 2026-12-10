@@ -12,6 +12,7 @@
 //   military.js   — отряды: оборона, основная армия (волны), рейды, авиация, флот, микро
 //   scouting.js   — разведка ранним юнитом/авиаразведчиком
 //   naval.js      — анализ моря (верфь, достижимость врага по воде), морские цели
+//   strategic.js  — ПРО и ядерная шахта (заряд, выбор цели по разведданным, пуск)
 //
 // Честность: ИИ отдаёт приказы только через game.issue(pid, cmd), врагов видит только через
 // туман своей команды (isEntityVisibleTo) и помнит последние замеченные позиции. Известны:
@@ -32,6 +33,7 @@ import { Production } from './production.js';
 import { Military } from './military.js';
 import { Scouting } from './scouting.js';
 import { Naval } from './naval.js';
+import { Strategic } from './strategic.js';
 import { AIRandom, d2, stats, rawPower } from './util.js';
 
 export class AIController {
@@ -65,6 +67,7 @@ export class AIController {
     this.production = new Production(this);
     this.military = new Military(this);
     this.scouting = new Scouting(this);
+    this.strategicW = new Strategic(this);
 
     this.unsubs.push(game.on('damaged', (e, a) => { if (e.owner === this.pid) this.intel.onDamaged(e, a); }));
     this.unsubs.push(game.on('destroyed', (e) => {
@@ -182,6 +185,7 @@ export class AIController {
     this.assessPressure();
     this.economy.update();
     this.tech.update();
+    this.strategicW.update();
     this.production.update();
     this.scouting.update();
     this.military.strategic();

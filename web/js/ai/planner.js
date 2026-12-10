@@ -90,6 +90,7 @@ export class Planner {
     }
     // --- технологии ---
     ai.tech.requests(R);
+    ai.strategicW?.requests(R);
     R.sort((a, b) => b.pri - a.pri);
   }
 

@@ -178,6 +178,10 @@ body.touch .sel-top .x { min-width: 38px; min-height: 34px; }
   animation: toast-in .25s cubic-bezier(.2,.9,.3,1.2);
 }
 #mode-text { overflow: hidden; text-overflow: ellipsis; }
+#mode-banner .mode-done { border-radius: 999px; padding: 0 .9rem; font-weight: 800; background: rgba(74,222,128,.85); border-color: #bbf7d0; color: #06240f; }
+body.mode-nuke #mode-banner { border-color: rgba(255,80,80,.8); background: rgba(70,10,10,.78); }
+.cb.nuke i, .cb.nuke svg { color: #ff8b6b; }
+.cb.nuke .k { color: #ffd2c2; }
 #mode-banner .plan-tg { border-radius: 999px; padding: 0 .7rem; font-size: .78rem; font-weight: 800; white-space: nowrap; }
 #mode-banner .plan-tg[aria-pressed="true"], .pc-btn.plan[aria-pressed="true"] { background: rgba(255,138,61,.9); border-color: #ffd0a8; color: #fff; }
 #place-ctl { left: 0; top: 0; display: flex; gap: 8px; will-change: transform; align-items: center; }
@@ -354,3 +358,26 @@ body.cur-grab #game { cursor: grabbing; }
 .lp-pulse { position: fixed; z-index: 30; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 3px solid rgba(134,239,172,.9); pointer-events: none; animation: lp .5s ease-out forwards; }
 @keyframes lp { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
 #rotate-hint { white-space: nowrap; font-size: .8rem; max-width: calc(100% - 16px); }
+
+/* ---------- стратегический обзор (максимальное отдаление) ---------- */
+#topbar, #minimap-wrap, #rail, #dock, #spec-bar { transition: opacity .22s ease, visibility .22s; }
+body.strategic-view #topbar, body.strategic-view #minimap-wrap, body.strategic-view #rail, body.strategic-view #dock,
+body.strategic-view #spec-bar, body.strategic-view #place-ctl, body.strategic-view #tip, body.strategic-view #fps {
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
+#strat-hint {
+  display: none; top: calc(10px + var(--sat)); left: 50%; transform: translateX(-50%);
+  align-items: center; gap: .5rem; padding: 4px 4px 4px 14px; border-radius: 999px !important;
+  font-size: .8rem; white-space: nowrap; z-index: 6;
+}
+#strat-hint span { font-weight: 800; letter-spacing: .02em; }
+#strat-hint small { color: var(--muted); }
+#strat-hint .hb { border-radius: 999px; min-width: 34px; font-size: 1.05rem; font-weight: 800; }
+body.strategic-view #strat-hint { display: flex; animation: strat-in .3s ease, strat-dim 1s ease 3.5s forwards; }
+body.strategic-view #strat-hint:hover { opacity: 1 !important; }
+@keyframes strat-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes strat-dim { to { opacity: .45; } }
+body.strategic-view #toasts { top: calc(52px + var(--sat)); }
+body.lay-port.strategic-view #strat-hint small { display: none; }
+body.lay-port.strategic-view #mode-banner { bottom: calc(12px + var(--sab)); }
+body.lay-land.strategic-view #toasts, body.lay-land.strategic-view #mode-banner { left: 50%; transform: translateX(-50%); }

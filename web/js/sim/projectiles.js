@@ -60,7 +60,7 @@ export function updateProjectiles(game, dt) {
   const arr = game.projectiles;
   for (let i = 0; i < arr.length; i++) {
     const p = arr[i];
-    if (p.dead) continue;
+    if (p.dead || p.strategic) continue;   // ядерные ракеты и перехватчики — sim/strategic.js
     if (p.kind === 'laser') { p.life -= dt; if (p.life <= 0) p.dead = true; continue; }
     if (p.ballistic) updateBallistic(game, p, dt);
     else updateHoming(game, p, dt);

@@ -203,6 +203,8 @@ export class Input {
       ctrl.select([target.id]); this.s.audio?.ui('select'); return;
     }
     if (own.some(isMobile)) { ctrl.contextOrder(w.x, w.y, null); return; }
+    // стратегический обзор: тап по пустому месту без выделения — приблизить туда
+    if (this.s.strategicView && !ctrl.selection.size) { this.s.zoomInAt(w.x, w.y); return; }
     ctrl.clear();
   }
 
@@ -217,6 +219,7 @@ export class Input {
       this.g = { kind: 'mpending', sx: p.x, sy: p.y, lx: p.x, ly: p.y, shift: e.shiftKey, ctrlKey: e.ctrlKey || e.metaKey };
     } else if (e.button === 2) {
       if (ctrl.placement) { ctrl.cancelPlacement(); return; }
+      if (ctrl.mode === 'patrol' && ctrl.patrolPts.length) { ctrl.finishPatrol(); return; }
       if (ctrl.mode) { ctrl.cancelMode(); return; }
       this.g = { kind: 'rpending', sx: p.x, sy: p.y, lx: p.x, ly: p.y, shift: e.shiftKey };
     } else if (e.button === 1) {
@@ -253,6 +256,7 @@ export class Input {
       if (t && (dbl || g.ctrlKey) && t.owner === ctrl.pid) { ctrl.selectSameType(t); this.lastClick.t = 0; }
       else if (t && g.shift && t.owner === ctrl.pid) ctrl.toggle(t.id);
       else if (t) ctrl.select([t.id]);
+      else if (this.s.strategicView && !ctrl.selection.size && !g.shift) this.s.zoomInAt(w.x, w.y);
       else if (!g.shift) ctrl.clear();
       if (t) this.s.audio?.ui('select');
     } else if (g.kind === 'mbox') {
@@ -305,6 +309,13 @@ export class Input {
         if (hasMobile && !mod && !e.repeat) { ctrl.stop(); return; }
         break;
       case 'KeyP': if (hasMobile) ctrl.setMode('patrol'); return;
+      case 'Enter': case 'NumpadEnter':
+        if (ctrl.mode === 'patrol') { e.preventDefault(); ctrl.finishPatrol(); return; }
+        break;
+      case 'Backspace':
+        if (ctrl.mode === 'patrol') { e.preventDefault(); ctrl.undoPatrolPoint(); return; }
+        break;
+      case 'KeyN': if (!mod && ctrl.nukeSilos().length) { ctrl.setMode('nuke'); return; } break;
       case 'KeyG': if (hasMobile) ctrl.setMode('guard'); return;
       case 'KeyH': { const b = ctrl.baseCenter(); if (b) this.cam.flyTo(b.x, b.y); return; }
       case 'Space': e.preventDefault(); ctrl.jumpToEvent(); return;

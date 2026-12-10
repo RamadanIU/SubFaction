@@ -29,6 +29,7 @@
 //   boarding[]    — id юнитов, идущих на посадку (транспорт)
 //   lastArrived   — последняя завершённая цель движения (служебное)
 //   sold          — здание продано (для эффектов)
+//   ammo          — ракет в стратегической шахте (def.ammoCap); launchReady, lastLaunch — см. sim/strategic.js
 import { TILE } from '../core/constants.js';
 import { UNITS } from '../data/units.js';
 import { footprintRect, teamBit, canSee, requirementsMet, unitCost, addEffect } from './common.js';
@@ -40,7 +41,9 @@ import { updateFactory, canProduce, getFactoriesFor, exitPoint } from './product
 import { upgradeStep, finishConstruction, canConstruct, findBuildSpot, canPlaceAt, snapPlacement, findPool } from './construction.js';
 import { processOrders, handleCommand as handleCmd, checkLeash, formation } from './orders.js';
 import { updateEconomy } from './economy.js';
+import { updateStrategic, ammoRoom, nukesInFlight, NUKE } from './strategic.js';
 
+export { ammoRoom, nukesInFlight, NUKE };
 export { canProduce, getFactoriesFor, canConstruct, findBuildSpot, canPlaceAt, snapPlacement, findPool, unitCost, requirementsMet, formation, exitPoint };
 
 export function initSim(game) {
@@ -53,6 +56,7 @@ export function initSim(game) {
     capNotify: [],
     moneyNotify: [],
     readyNotify: [],
+    nukeId: 0,
   };
   game.on('destroyed', (e, killer) => onDestroyed(game, e, killer));
 }
@@ -84,6 +88,7 @@ export function initEntity(game, e, opts = {}) {
   const S = game.sim;
   if (d.isBuilding) {
     e.angle = 0;
+    if (d.ammoCap) { e.ammo = 0; e.launchReady = 0; e.lastLaunch = -99; }
     if (e.built < 1) e.hp = Math.max(1, d.hp * Math.max(0.02, e.built));
     else { e.invested = d.cost; e._done = true; }
     const map = game.map;
@@ -141,6 +146,7 @@ export function updateSim(game, dt) {
     if (e.def.isBuilding) updateBuilding(game, e, dt);
     else updateUnit(game, e, dt);
   }
+  updateStrategic(game, dt);
   updateProjectiles(game, dt);
   updateEconomy(game, dt);
   if (game.tick % 10 === 0) updateStealth(game);

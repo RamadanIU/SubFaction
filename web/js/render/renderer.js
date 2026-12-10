@@ -6,6 +6,8 @@ import * as Sprites from './sprites.js';
 import { TILE } from '../core/constants.js';
 import * as Sim from '../sim/index.js';
 import * as FogMod from '../world/fog.js';
+import { getMapIcon, iconSizeFor, iconScale } from '../ui/mapIcons.js';
+import { renderTilesCanvas } from '../ui/minimap.js';
 
 const TAU = Math.PI * 2;
 const errOnce = new Set();
@@ -37,6 +39,7 @@ export class Renderer {
   render(dt = 0, ov = null) {
     const { ctx, camera, game } = this;
     this.time += dt;
+    if (ov?.strategic) { guard('strategic', () => this.renderStrategic(ov)); return; }
     const W = this.canvas.width, H = this.canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -63,6 +66,98 @@ export class Renderer {
     ctx.strokeRect(0, 0, game.map.width, game.map.height);
 
     if (ov) guard('overlays', () => this.drawOverlays(ov));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // ---------------- стратегический обзор (максимальное отдаление) ----------------
+  // Вся карта как на мини-карте: обзорная подложка, туман, значки вместо спрайтов; поверх — оверлеи приказов.
+  renderStrategic(ov) {
+    const { ctx, camera, game } = this;
+    const map = game.map;
+    const W = this.canvas.width, H = this.canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#05080c';
+    ctx.fillRect(0, 0, W, H);
+    camera.applyTo(ctx);
+    if (!this._overview) {
+      try { this._overview = this.terrain?.getMinimapCanvas?.(); } catch { this._overview = null; }
+      if (!this._overview || this._overview.width < 8) this._overview = renderTilesCanvas(map);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this._overview, 0, 0, map.width, map.height);
+    // координатная сетка
+    const z = camera.zoom, px = 1 / z;
+    ctx.strokeStyle = 'rgba(180,210,255,0.07)'; ctx.lineWidth = px;
+    ctx.beginPath();
+    for (let x = 400; x < map.width; x += 400) { ctx.moveTo(x, 0); ctx.lineTo(x, map.height); }
+    for (let y = 400; y < map.height; y += 400) { ctx.moveTo(0, y); ctx.lineTo(map.width, y); }
+    ctx.stroke();
+    // свободные месторождения
+    ctx.fillStyle = '#5eead4';
+    for (const p of map.pools || []) if (!p.extractor) { ctx.beginPath(); ctx.arc(p.x, p.y, 3.2 * px, 0, TAU); ctx.fill(); }
+    // эффекты (взрывы, ядерные вспышки) — в мировом масштабе
+    guard('effects', () => Sprites.drawEffects?.(ctx, game));
+    // туман войны (сетка с мини-карты)
+    if (ov.fogCanvas && game.cfg?.fog !== false && this.team != null && !ov.revealAll) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(ov.fogCanvas, 0, 0, map.width, map.height);
+    }
+    ctx.strokeStyle = 'rgba(160,190,230,0.35)'; ctx.lineWidth = 2 * px;
+    ctx.strokeRect(0, 0, map.width, map.height);
+
+    // значки сущностей — в экранных координатах (чёткие при любом масштабе)
+    const dpr = camera.dpr;
+    const vis = this.visible; vis.length = 0;
+    const blds = [], units = [], air = [];
+    for (const e of game.list) {
+      if (!this.isEntityVisible(e)) continue;
+      vis.push(e);
+      if (e.def?.isBuilding) blds.push(e); else if (e.def?.layer === 'air') air.push(e); else units.push(e);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const base = Math.max(11, Math.min(18, Math.min(camera.viewW, camera.viewH) / 48)) * iconScale();
+    const sel = ov.selection;
+    for (const list of [blds, units, air]) {
+      for (const e of list) {
+        const s = camera.toScreen(e.x, e.y);
+        if (s.x < -30 || s.y < -30 || s.x > camera.viewW + 30 || s.y > camera.viewH + 30) continue;
+        const col = game.players[e.owner]?.color?.main || '#aaaaaa';
+        const selected = sel?.has(e.id);
+        const sz = iconSizeFor(e.def, base) * ((e.built ?? 1) < 1 ? 0.85 : 1);
+        const ic = getMapIcon(e.type, col, sz, dpr, { sel: selected && e.owner === this.localPlayer });
+        ctx.globalAlpha = (e.built ?? 1) < 1 ? 0.55 : 1;
+        ctx.drawImage(ic, s.x - sz / 2, s.y - sz / 2, sz, sz);
+        if (selected) {
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = e.owner === this.localPlayer ? '#4ade80' : '#f87171'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(s.x, s.y, sz * 0.72, 0, TAU); ctx.stroke();
+        }
+        // повреждённые — маленькая полоса здоровья
+        const hp = Math.max(0, e.hp) / (e.def?.hp || 1);
+        if (hp < 0.6 && (e.built ?? 1) >= 1) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(s.x - sz / 2, s.y + sz / 2 + 1, sz, 2.5);
+          ctx.fillStyle = hp > 0.3 ? '#facc15' : '#f87171'; ctx.fillRect(s.x - sz / 2, s.y + sz / 2 + 1, sz * hp, 2.5);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    // стратегические ракеты и их цели
+    camera.applyTo(ctx);
+    guard('projectiles', () => Sprites.drawProjectiles?.(ctx, game));
+    // события-атаки — пульсирующие круги
+    const now = performance.now();
+    for (const ev of ov.events || []) {
+      const a = (now - ev.t) / 3000;
+      if (a > 1 || !ev.alert) continue;
+      ctx.strokeStyle = `rgba(255,80,80,${1 - a})`; ctx.lineWidth = 2 * px;
+      ctx.beginPath(); ctx.arc(ev.x, ev.y, (18 + 40 * ((now / 600) % 1)) * px, 0, TAU); ctx.stroke();
+    }
+    // оверлеи приказов/выделения/маршрутов (без полос HP — их заменяют значки)
+    this.visible = [];
+    guard('overlays', () => this.drawOverlays({ ...ov, hpMode: 'never', hoverId: null }));
+    this.visible = vis;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -166,7 +261,16 @@ export class Renderer {
           ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ox, oy); ctx.stroke();
           ctx.fillStyle = col.dot;
           ctx.beginPath(); ctx.arc(ox, oy, 3 * px, 0, TAU); ctx.fill();
-          if (o.type === 'patrol' && o.from) { ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(o.from.x, o.from.y); ctx.stroke(); }
+          if (o.type === 'patrol' && o.pts?.length > 1) {
+            // замкнутый маршрут патруля
+            ctx.beginPath();
+            for (let k = 0; k <= o.pts.length; k++) {
+              const q = o.pts[(o.i + k) % o.pts.length];
+              if (k === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+            }
+            ctx.stroke();
+            for (const q of o.pts) { ctx.beginPath(); ctx.arc(q.x, q.y, 2.5 * px, 0, TAU); ctx.fill(); }
+          }
           lx = ox; ly = oy;
         }
         ctx.setLineDash([]);
@@ -201,6 +305,11 @@ export class Renderer {
       }
     }
 
+    // Маршрут патруля, который ставит игрок
+    if (ov.patrolPts) this.drawPatrolPreview(ov, selEnts, px);
+    // Прицел ядерного удара
+    if (ov.mode === 'nuke' && ov.cursor) this.drawNukeAim(ov.cursor.x, ov.cursor.y, ov.nukeRadius, px);
+
     // План строительства: здания в очереди строителей (ещё не начатые)
     if (ov.plans?.length) this.drawPlans(ov.plans, px, !!ov.planFocus);
 
@@ -213,7 +322,7 @@ export class Renderer {
       for (const m of ov.markers) {
         const a = (now - m.t0) / 650;
         if (a >= 1) continue;
-        const col = m.kind === 'attack' ? '255,80,80' : m.kind === 'amove' ? '255,170,60' : m.kind === 'rally' ? '96,165,250' : m.kind === 'assist' ? '250,204,21' : '74,222,128';
+        const col = m.kind === 'attack' ? '255,80,80' : m.kind === 'patrol' ? '190,150,255' : m.kind === 'amove' ? '255,170,60' : m.kind === 'rally' ? '96,165,250' : m.kind === 'assist' ? '250,204,21' : '74,222,128';
         ctx.strokeStyle = `rgba(${col},${1 - a})`;
         ctx.lineWidth = 2 * px;
         const r = (16 - 10 * a) * px;
@@ -267,6 +376,60 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(134,239,172,0.9)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
       ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh); ctx.setLineDash([]);
     }
+  }
+
+  drawPatrolPreview(ov, selEnts, px) {
+    const ctx = this.ctx, pts = ov.patrolPts;
+    let cx = 0, cy = 0, n = 0;
+    for (const e of selEnts) if (e.owner === this.localPlayer && !e.def?.isBuilding) { cx += e.x; cy += e.y; n++; }
+    if (!n && !pts.length) return;
+    const route = n ? [{ x: cx / n, y: cy / n }, ...pts] : [...pts];
+    const t = this.time;
+    ctx.save();
+    ctx.lineWidth = 2.2 * px;
+    ctx.setLineDash([9 * px, 6 * px]);
+    ctx.lineDashOffset = -t * 30 * px;
+    ctx.strokeStyle = 'rgba(190,150,255,0.95)';
+    ctx.beginPath();
+    route.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+    if (ov.cursor) ctx.lineTo(ov.cursor.x, ov.cursor.y);
+    ctx.stroke();
+    // замыкание маршрута (возврат к началу)
+    if (route.length > 1) {
+      ctx.strokeStyle = 'rgba(190,150,255,0.4)';
+      ctx.beginPath();
+      const last = ov.cursor || route[route.length - 1];
+      ctx.moveTo(last.x, last.y); ctx.lineTo(route[0].x, route[0].y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // точки с номерами
+    ctx.font = `800 ${11 * px}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    pts.forEach((q, i) => {
+      const r = 8 * px;
+      ctx.fillStyle = 'rgba(30,18,52,0.9)';
+      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = i === 0 && pts.length >= 2 ? `rgba(255,255,255,${0.6 + 0.4 * Math.sin(t * 6)})` : 'rgba(190,150,255,1)';
+      ctx.lineWidth = 2 * px; ctx.stroke();
+      ctx.fillStyle = '#e9ddff'; ctx.fillText(String(i + 1), q.x, q.y + 0.5 * px);
+    });
+    ctx.restore();
+  }
+
+  drawNukeAim(x, y, R, px) {
+    const ctx = this.ctx, t = this.time;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,60,40,0.10)';
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
+    ctx.strokeStyle = `rgba(255,80,60,${0.65 + 0.3 * Math.sin(t * 8)})`;
+    ctx.lineWidth = 2.5 * px; ctx.setLineDash([12 * px, 8 * px]); ctx.lineDashOffset = t * 40 * px;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(255,200,180,0.9)'; ctx.lineWidth = 1.5 * px;
+    ctx.beginPath(); ctx.arc(x, y, R * 0.56, 0, TAU); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - R * 0.2, y); ctx.lineTo(x + R * 0.2, y); ctx.moveTo(x, y - R * 0.2); ctx.lineTo(x, y + R * 0.2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   bar(x, y, w, h, p, col) {

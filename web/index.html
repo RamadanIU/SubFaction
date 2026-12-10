@@ -63,7 +63,7 @@
       <button class="icon-btn" data-action="fullscreen" title="Полный экран" aria-label="Полный экран">⛶</button>
       <button class="icon-btn" data-action="install" title="Установить приложение" aria-label="Установить" hidden>⤓</button>
     </div>
-    <div class="version">v0.2 · офлайн-готово</div>
+    <div class="version" id="app-version">v0.3 · офлайн-готово</div>
   </section>
 
   <!-- Схватка -->
@@ -134,8 +134,23 @@
           <h3>Интерфейс</h3>
           <label class="field"><span>Размер интерфейса</span><select data-set="uiScale">
             <option value="0.85">Мелкий</option><option value="1">Обычный</option><option value="1.15">Крупный</option><option value="1.3">Очень крупный</option></select></label>
+          <label class="field"><span>Значки на карте<small>миникарта и стратегический обзор</small></span><select data-set="mapIcons">
+            <option value="0.25">Крошечные</option><option value="0.4">Мелкие</option><option value="0.6">Средние</option><option value="1">Крупные</option></select></label>
           <label class="field"><span>Язык</span><select data-set="lang"><option value="ru">Русский</option></select></label>
           <button class="mbtn slim ghost" data-action="reset-settings">Сбросить настройки</button>
+        </div>
+        <div class="glass panel upd-panel" id="upd-panel">
+          <h3>Обновление игры</h3>
+          <div class="upd-ver"><span>Версия</span><b id="upd-cur">—</b></div>
+          <label class="field text"><span>Репозиторий GitHub</span><input type="text" id="upd-repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="владелец/имя"></label>
+          <label class="field text"><span>Ветка</span><input type="text" id="upd-branch" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="main"></label>
+          <label class="field text"><span>Токен<small>для приватного репозитория, хранится только на этом устройстве</small></span><input type="password" id="upd-token" autocomplete="off" spellcheck="false" placeholder="необязательно"></label>
+          <div class="upd-status" id="upd-status" aria-live="polite"></div>
+          <div class="upd-bar" id="upd-bar" hidden><i></i></div>
+          <div class="upd-btns">
+            <button class="mbtn slim primary" data-action="gh-update" id="upd-go">Проверить и обновить</button>
+            <button class="mbtn slim ghost" data-action="gh-reset" id="upd-reset">Версия сервера</button>
+          </div>
         </div>
       </div>
     </div>
@@ -262,13 +277,14 @@
     </div>
   </div>
 
-  <div id="mode-banner" class="glass" hidden><span id="mode-text"></span><button class="hb small plan-tg" id="mode-plan" aria-pressed="false" title="План: ставить несколько зданий подряд (Shift — разово)" hidden>+ План</button><button class="hb small" id="mode-cancel" aria-label="Отмена">✕</button></div>
+  <div id="mode-banner" class="glass" hidden><span id="mode-text"></span><button class="hb small plan-tg" id="mode-plan" aria-pressed="false" title="План: ставить несколько зданий подряд (Shift — разово)" hidden>+ План</button><button class="hb small" id="mode-undo" title="Убрать последнюю точку (Backspace)" aria-label="Убрать последнюю точку" hidden>↶</button><button class="hb small mode-done" id="mode-done" title="Запустить патруль (Enter)" hidden>Готово</button><button class="hb small" id="mode-cancel" aria-label="Отмена">✕</button></div>
   <div id="place-ctl" hidden>
     <button class="pc-btn undo" id="place-undo" aria-label="Убрать последнее из плана" title="Убрать последнее из плана" hidden>↶</button>
     <button class="pc-btn plan" id="place-plan" aria-pressed="false" aria-label="Режим плана: ставить несколько зданий подряд" title="План: ставить несколько зданий подряд">+</button>
     <button class="pc-btn ok" id="place-ok" aria-label="Построить">✓</button>
     <button class="pc-btn no" id="place-no" aria-label="Отмена">✕</button>
   </div>
+  <div id="strat-hint" class="glass"><span>Стратегический обзор</span><small>приблизьте или нажмите на карту</small><button class="hb small" id="strat-back" title="Вернуться к обычному виду" aria-label="Вернуться к обычному виду">＋</button></div>
   <div id="toasts" aria-live="polite"></div>
   <div id="tip" class="glass" hidden></div>
   <div id="fps" hidden></div>

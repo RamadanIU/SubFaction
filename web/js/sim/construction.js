@@ -259,7 +259,10 @@ export function repairStep(game, b, t, dt) {
 export function cmdSell(game, pid, cmd) {
   const e = game.get(cmd.id);
   if (!e || e.owner !== pid || !e.def.isBuilding) return false;
-  const refund = Math.floor(0.5 * (e.invested || 0) + 0.5 * (e.upgrading?.paid || 0));
+  let refund = Math.floor(0.5 * (e.invested || 0) + 0.5 * (e.upgrading?.paid || 0));
+  // ракеты в шахте возвращаются за полцены
+  const ammoKey = e.def.builds?.find((k) => UNITS[k]?.isAmmo);
+  if (ammoKey && e.ammo > 0) refund += Math.floor(0.5 * e.ammo * UNITS[ammoKey].cost);
   if (refund > 0) game.earn(pid, refund);
   // очередь завода: вернуть оплаченное
   for (const it of e.queue) if (it.paid > 0) game.earn(pid, it.paid);

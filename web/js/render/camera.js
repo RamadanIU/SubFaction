@@ -53,8 +53,9 @@ export class Camera {
     // на маленьких экранах можно приблизить сильнее, но и отдалить до обзора всей карты
     this.maxZoom = small < 500 ? 2.2 : 2.6;
     if (this.worldW > 0) {
+      // максимальное отдаление — вся карта на экране (стратегический обзор)
       const fit = Math.min(this.viewW / this.worldW, this.viewH / this.worldH);
-      this.minZoom = clamp(fit * 0.95, 0.18, 0.6);
+      this.minZoom = clamp(fit * 0.96, 0.04, 0.6);
     } else this.minZoom = 0.3;
   }
 
@@ -65,8 +66,10 @@ export class Camera {
     const m = this.margin, z = this.zoom;
     const minX = -m.l / z - 40 / z, maxX = this.worldW - vw + m.r / z + 40 / z;
     const minY = -m.t / z - 40 / z, maxY = this.worldH - vh + m.b / z + 40 / z;
-    this.x = minX > maxX ? (this.worldW - vw) / 2 : clamp(this.x, minX, maxX);
-    this.y = minY > maxY ? (this.worldH - vh) / 2 : clamp(this.y, minY, maxY);
+    // карта целиком помещается в видимой (не перекрытой HUD) области по оси — центрируем
+    const fitX = (this.viewW - m.l - m.r) / z >= this.worldW, fitY = (this.viewH - m.t - m.b) / z >= this.worldH;
+    this.x = fitX ? this.worldW / 2 - this._cx() : minX > maxX ? (this.worldW - vw) / 2 : clamp(this.x, minX, maxX);
+    this.y = fitY ? this.worldH / 2 - this._cy() : minY > maxY ? (this.worldH - vh) / 2 : clamp(this.y, minY, maxY);
   }
 
   // Прокрутка на экранные пиксели
@@ -87,6 +90,16 @@ export class Camera {
     this._za = { x: sx, y: sy };
   }
   flyTo(wx, wy) { this._fly = { x: wx, y: wy }; this.vx = this.vy = 0; }
+  /** Плавно приблизить, удерживая мировую точку под пальцем/курсором (выход из стратегического обзора). */
+  zoomTo(z, wx, wy) {
+    const s = this.toScreen(wx, wy);
+    this._zt = clamp(z, this.minZoom, this.maxZoom);
+    this._za = { x: s.x, y: s.y };
+    this._fly = null;
+    this.vx = this.vy = 0;
+  }
+  /** Порог стратегического обзора (максимальное отдаление). */
+  get strategicZoom() { return Math.max(this.minZoom * 1.04, 0.15); }
   stopMotion() { this.vx = this.vy = 0; this._fly = null; }
   fling(vxScreen, vyScreen) { this.vx = -vxScreen / this.zoom; this.vy = -vyScreen / this.zoom; }
 

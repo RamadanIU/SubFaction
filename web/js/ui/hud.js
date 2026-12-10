@@ -26,7 +26,7 @@ export class Hud {
       place: $('place-ctl'), placeOk: $('place-ok'), placeNo: $('place-no'), toasts: $('toasts'), tip: $('tip'), fps: $('fps'),
       idle: $('idle-badge'), toolBox: $('tool-box'), toolAmove: $('tool-amove'),
       mmToggle: $('mm-toggle'), dockMin: $('dock-min'), placeUndo: $('place-undo'), placePlan: $('place-plan'),
-      modePlan: $('mode-plan'), spec: $('spec-bar'),
+      modePlan: $('mode-plan'), spec: $('spec-bar'), modeUndo: $('mode-undo'), modeDone: $('mode-done'),
     };
     this.cache = {};            // последние записанные значения (чтобы не трогать DOM зря)
     this.t = 0;
@@ -70,7 +70,10 @@ export class Hud {
       ctrl.setMode('amove');
     });
     click($('tool-base'), () => { const b = ctrl.baseCenter(); if (b) s.camera.flyTo(b.x, b.y); });
+    click($('strat-back'), () => { const c = s.camera; s.zoomInAt(c.centerX, c.centerY); });
     click(el.bannerX, () => { ctrl.cancelMode(); ctrl.cancelPlacement(); s.audio?.ui('click'); });
+    click(el.modeUndo, () => ctrl.undoPatrolPoint());
+    click(el.modeDone, () => ctrl.finishPatrol());
     click(el.placeOk, () => ctrl.confirmPlacement(false));
     click(el.placeNo, () => { ctrl.cancelPlacement(); s.audio?.ui('click'); });
     click(el.placeUndo, () => ctrl.undoPlan());
@@ -162,6 +165,7 @@ export class Hud {
       document.documentElement.style.setProperty('--dock-h', dh + 'px');
     }
     const cam = this.s.camera, mm = this.mm || { w: 150, h: 150 };
+    if (this.s.strategicView) { cam.margin = { l: 0, t: 0, r: 0, b: 0 }; return; }
     const dockW = dh ? Math.round(r.width) + 8 : 0;
     if (this.lay === 'land') cam.margin = { l: 52, t: 0, r: dockW, b: 0 };
     else if (this.lay === 'port') cam.margin = { l: 0, t: 46, r: 0, b: dh ? dh + 8 : 0 };
@@ -181,13 +185,17 @@ export class Hud {
       const nm = nameOf(pl.key);
       if (ctrl.planMode || nPlan) text = `План: ${nm}` + (nPlan ? ` · в очереди ${nPlan}` : '') + (touchy ? '' : ' · ЛКМ — добавить, ПКМ — готово');
       else text = `${nm}: ` + (touchy ? 'перетащите и нажмите ✓' : 'ЛКМ — поставить, Shift — в план, ПКМ — отмена');
-    } else if (ctrl.mode) text = MODE_TEXT[ctrl.mode] || '';
+    } else if (ctrl.mode) text = ctrl.modeText ? ctrl.modeText(touchy) : (MODE_TEXT[ctrl.mode] || '');
     if (text !== this.cache.banner) {
       this.cache.banner = text;
       el.banner.hidden = !text;
       el.bannerText.textContent = text;
       document.body.classList.toggle('mode-on', !!text);
+      document.body.classList.toggle('mode-nuke', ctrl.mode === 'nuke');
       el.toolAmove.setAttribute('aria-pressed', ctrl.mode === 'amove' ? 'true' : 'false');
+      const pn = ctrl.mode === 'patrol' ? (ctrl.patrolPts?.length || 0) : 0;
+      el.modeUndo.hidden = !pn;
+      el.modeDone.hidden = !pn;
     }
     const planSig = (pl ? 1 : 0) + ':' + (ctrl.planMode ? 1 : 0) + ':' + nPlan + ':' + touchy;
     if (planSig !== this.cache.planSig) {
@@ -380,6 +388,7 @@ export class Hud {
       else if (e.upgrading) status = `Улучшение ${Math.floor((e.upgrading.progress ?? e.upgradeProgress ?? 0) * 100)}%`;
       else if (e.stalled && e.owner === ctrl.pid) status = 'Ожидание: кредиты или лимит';
       else if (e.cargo?.length) status = `Груз: ${e.cargo.length}/${e.def.transport?.capacity || '?'}`;
+      else if (e.def?.ammoCap) status = (e.def.launcher === 'nuke' ? 'Ракет: ' : 'Перехватчиков: ') + `${e.ammo || 0}/${e.def.ammoCap}`;
       else if (e.kills) status = `Уничтожено: ${e.kills}`;
       else if (e.def?.income) status = `+${e.def.income} кр./с`;
       if (status !== d.status) { d.status = status; d.st.textContent = status; }
@@ -510,12 +519,15 @@ export class Hud {
       cmds.push('stop', 'amove', 'patrol', 'guard');
       if (own.some((e) => e.cargo?.length)) cmds.push('unload');
     }
+    const silos = own.filter((e) => e.def?.launcher === 'nuke' && (e.built ?? 1) >= 1);
+    if (silos.length) cmds.push('nuke');
     if (facs.length) cmds.push('repeat', 'rally');
     if (blds.length && blds.some((e) => e.def?.upgradeTo && UNITS[e.def.upgradeTo])) cmds.push('upgrade');
     if (blds.length === 1 && own.length === 1 && !blds[0].def?.isHQ) cmds.push('sell');
 
     const avail = shown.map((k) => (gridKind === 'build' ? canConstruct(game, ctrl.pid, k) : canProduce(game, facs[0], k)) ? 1 : 0).join('');
-    const sig = [gridKind, this.prodType, shown.join(','), tabsSig, cmds.join(','), avail].join('|');
+    const ammoSig = silos.reduce((a, s) => a + (s.ammo || 0), 0);
+    const sig = [gridKind, this.prodType, shown.join(','), tabsSig, cmds.join(','), avail, ammoSig].join('|');
     if (sig !== this.actSig) {
       this.actSig = sig;
       this.buildCmds(cmds, facs);
@@ -555,6 +567,7 @@ export class Hud {
       this.cmdEls.guard?.classList.toggle('on', ctrl.mode === 'guard');
       this.cmdEls.rally?.classList.toggle('on', ctrl.mode === 'rally');
       this.cmdEls.unload?.classList.toggle('on', ctrl.mode === 'unload');
+      this.cmdEls.nuke?.classList.toggle('on', ctrl.mode === 'nuke');
       this.cmdEls.sell?.classList.toggle('arm', performance.now() - ctrl.sellArmed < 2500);
     }
   }
@@ -571,14 +584,25 @@ export class Hud {
       rally: ['Сбор', '', () => ctrl.setMode('rally')],
       upgrade: ['Улучшить', '', () => ctrl.upgrade()],
       sell: ['Продать', 'Del', () => ctrl.sell()],
+      nuke: ['Пуск', 'N', () => ctrl.setMode('nuke')],
     };
     el.cmd.innerHTML = '';
     this.cmdEls = {};
     for (const c of cmds) {
       const [label, key, fn] = DEF[c];
       const b = document.createElement('button');
-      b.className = 'cb' + (c === 'sell' ? ' danger' : '') + (c === 'upgrade' ? ' upg' : '');
+      b.className = 'cb' + (c === 'sell' ? ' danger' : '') + (c === 'upgrade' ? ' upg' : '') + (c === 'nuke' ? ' nuke' : '');
       let extra = '';
+      if (c === 'nuke') {
+        const n = ctrl.nukeSilos().reduce((a, s) => a + (s.ammo || 0), 0);
+        b.title = `Ядерный удар по любой точке карты (N) · ракет готово: ${n}`;
+        b.innerHTML = `${ICONS.nuke}<span>Пуск</span><span class="k">${n}</span>`;
+        b.disabled = !n;
+        b.addEventListener('click', (e) => { e.preventDefault(); this.s.audio?.unlock(); fn(); });
+        el.cmd.appendChild(b);
+        this.cmdEls[c] = b;
+        continue;
+      }
       if (c === 'upgrade') {
         const e = ctrl.own().find((x) => x.def?.upgradeTo);
         const to = UNITS[e?.def?.upgradeTo];

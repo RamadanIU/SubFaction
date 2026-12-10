@@ -53,7 +53,12 @@ export class Tech {
     }
     // 4) турели T2
     if (t2 && credits > 2500 && !p.sloppy) {
-      for (const tu of own.turrets) if (tu.def.upgradeTo && !tu.upgrading && up(tu)) return;
+      for (const tu of own.turrets) if (tu.def.upgradeTo && tu.def.tier === 1 && !tu.upgrading && up(tu)) return;
+    }
+    // 5) дорогие улучшения T3: экстракторы и турели — только при большом запасе
+    if (t2 && !p.sloppy && credits > 5000 && this.armyOk && !ai.pressure) {
+      for (const e of own.extractors) if (e.type === 'extractor_t2' && !e.upgrading && g.time - e.lastDamagedAt > 20 && up(e)) return;
+      if (credits > 6500) for (const tu of own.turrets) if (tu.def.upgradeTo && tu.def.tier === 2 && !tu.upgrading && up(tu)) return;
     }
   }
 

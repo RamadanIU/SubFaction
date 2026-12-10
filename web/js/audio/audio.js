@@ -222,6 +222,23 @@ export class AudioEngine {
     }
   }
 
+  /** Ядерный взрыв: слышен на всей карте (громче вблизи). */
+  nukeBoom(near = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.settings.sfx <= 0 || this.settings.master <= 0) return;
+    const o = this.out(this.sfx, 0.55 + 0.6 * near, 0);
+    this.burst(o, { type: 'lowpass', f0: 900, f1: 40, a: 0.02, dec: 4.5, peak: 1.4, buf: this.brown });
+    this.burst(o, { type: 'bandpass', f0: 500, q: 0.5, a: 0.05, dec: 2.2, peak: 0.6, delay: 0.15 });
+    this.tone(o, { type: 'sine', f0: 48, f1: 18, a: 0.03, dec: 4, peak: 1.1 });
+    this.tone(o, { type: 'sine', f0: 34, f1: 14, a: 0.3, dec: 5, peak: 0.7, delay: 0.4 });
+  }
+  /** Старт тяжёлой ракеты из шахты. */
+  launchRoar(gain = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.settings.sfx <= 0 || this.settings.master <= 0) return;
+    const o = this.out(this.sfx, 0.6 * gain, 0);
+    this.burst(o, { type: 'lowpass', f0: 300, f1: 1400, a: 0.4, dec: 2.6, peak: 0.9, buf: this.brown });
+    this.burst(o, { type: 'bandpass', f0: 900, f1: 2400, q: 0.8, a: 0.6, dec: 2.2, peak: 0.35 });
+  }
+
   // ---------------- подписка на игру ----------------
   attach(game, camera, localPlayer) {
     this.camera = camera;
@@ -243,6 +260,17 @@ export class AudioEngine {
         if (sp && sp[0] > 0.9) camera.shake = Math.max(camera.shake, e.def?.isBuilding ? 6 : 4);
       }
     }));
+    offs.push(game.on('nukeLaunched', (p, silo) => {
+      const sp = this.spatial(silo?.x, silo?.y);
+      this.launchRoar(sp ? Math.max(0.35, sp[0]) : 0.35);
+    }));
+    offs.push(game.on('nukeDetonated', (p) => {
+      const sp = this.spatial(p.tx, p.ty);
+      const near = sp ? sp[0] : 0;
+      this.nukeBoom(near);
+      if (camera) camera.shake = Math.max(camera.shake, 10 + 26 * near);
+    }));
+    offs.push(game.on('nukeIntercepted', (p) => { this.sfxAt('expL', p.x, p.y, 1); }));
     offs.push(game.on('constructed', (e) => { if (e?.owner === localPlayer) this.ui('done'); }));
     offs.push(game.on('produced', (e) => { if (e?.owner === localPlayer) this.ui('build'); }));
     offs.push(game.on('upgraded', (e) => { if (e?.owner === localPlayer) this.ui('done'); }));

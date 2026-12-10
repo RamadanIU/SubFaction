@@ -172,7 +172,10 @@ async function tapEl(page, sel) {
   // подсказка графика по наведению
   await page.locator('.rp-tab', { hasText: 'Экономика' }).click();
   const c = page.locator('.rp-body canvas').first();
+  await page.waitForFunction(() => (document.querySelector('.rp-body canvas')?.width || 0) > 0); // график размечен
+  await page.waitForTimeout(150);
   const bb = await c.boundingBox();
+  await page.mouse.move(bb.x + bb.width * 0.5 - 4, bb.y + bb.height * 0.4);
   await page.mouse.move(bb.x + bb.width * 0.5, bb.y + bb.height * 0.4);
   await page.waitForTimeout(120);
   check(await page.locator('.ch-tip').first().isVisible(), 'перекрестие и подсказка графика');
