@@ -117,6 +117,7 @@ game.time (с), game.tick, game.over, game.winnerTeam, game.localPlayer
 {type:'patrol',  ids, x, y}
 {type:'guard',   ids, target}                                       // сопровождать/охранять
 {type:'build',   ids, unit, x, y, queue?}                           // строители ставят здание unit (центр x,y, снап — симуляция через map.snapBuilding)
+{type:'unplan',  ids, unit, x, y}                                   // убрать из очереди строителей ещё не начатую постройку (план)
 {type:'assist',  ids, target}                                       // помочь строить / ремонтировать
 {type:'produce', id, unit, count?:number}                           // count<0 — отмена из очереди; count по умолчанию 1
 {type:'repeat',  id, on:bool}                                       // повтор очереди завода

@@ -2,7 +2,7 @@
 import { UNITS } from '../data/units.js';
 import { TILE } from '../core/constants.js';
 import { isMobile, isBuilder, isFactory, hasWeapons, isTransport, maxHp, isIdle, canConstruct } from './unitInfo.js';
-import { vibrate } from './settings.js';
+import { vibrate, settings, setSetting } from './settings.js';
 import * as Sim from '../sim/index.js';
 
 export const MODE_TEXT = {
@@ -19,11 +19,15 @@ export class Controller {
     this.s = session;
     this.game = session.game;
     this.pid = session.game.localPlayer;
-    this.team = session.game.players[this.pid]?.team ?? 0;
+    this.spectator = !session.game.players[this.pid]; // режим наблюдения: приказы не отдаются
+    this.team = session.game.players[this.pid]?.team ?? null;
     this.selection = new Set();
     this.groups = Array.from({ length: 10 }, () => []);
     this.mode = null;           // 'amove'|'patrol'|'guard'|'rally'|'unload'|'attack'
     this.placement = null;      // {key, def, x, y, valid, builders}
+    this.planMode = !!settings.buildPlan; // «+»: после постройки режим не сбрасывается, здания встают в очередь
+    this.planLog = [];          // поставленные в текущем сеансе постройки [{key, x, y, ids}] — для «↶»
+    this._planDir = [1, 0];
     this.markers = [];
     this.events = [];           // [{x,y,t}] — последние события для «пробела»
     this.version = 0;           // растёт при изменении выделения/режима (HUD перерисовывает)
@@ -304,28 +308,73 @@ export class Controller {
     const builders = this.own().filter(isBuilder).filter((e) => e.def.constructs?.includes(key)).map((e) => e.id);
     if (!builders.length) return;
     const cam = this.s.camera;
+    const cont = !!this.placement && this.planLog.length > 0; // смена здания посреди плана — продолжаем рядом
     let w;
     if (sx != null) w = cam.toWorld(sx, sy);
+    else if (cont) w = { x: this.planLog.at(-1).x, y: this.planLog.at(-1).y };
     else {
       // центр видимой области (с учётом панелей)
       const m = cam.margin;
       w = cam.toWorld(m.l + (cam.viewW - m.l - m.r) / 2, m.t + (cam.viewH - m.t - m.b) / 2);
     }
+    if (!this.placement) this.planLog = [];
     this.placement = { key, def, x: w.x, y: w.y, valid: false, builders };
     this.updatePlacement(w.x, w.y);
+    if (cont || (def.placement === 'pool' && !this.placement.valid)) this.advancePlacement(w.x, w.y);
     this.s.audio?.ui('click');
     this.changed();
   }
-  updatePlacement(wx, wy) {
-    const p = this.placement;
-    if (!p) return;
+
+  /** Здания, поставленные в план своими строителями и ещё не начатые: [{key, def, x, y, n, builder}]. */
+  plannedSites() {
+    const out = [], seen = new Set();
+    for (const e of this.game.list) {
+      if (e.dead || e.owner !== this.pid || !e.def?.canBuild || !e.orders?.length) continue;
+      let n = 0;
+      for (const o of e.orders) {
+        if (o.type !== 'build' || !UNITS[o.unit]) continue;
+        if (o.siteId && this.game.get(o.siteId)) continue; // каркас уже стоит — рисуется как здание
+        if (this._siteStarted(o)) continue;                 // каркас поставил другой строитель
+        n++;
+        const k = o.unit + '@' + Math.round(o.x) + ',' + Math.round(o.y);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ key: o.unit, def: UNITS[o.unit], x: o.x, y: o.y, n, builder: e.id });
+      }
+    }
+    return out;
+  }
+  _siteStarted(o) {
+    const map = this.game.map;
+    const tx = Math.floor(o.x / TILE), ty = Math.floor(o.y / TILE);
+    const id = map.inBounds?.(tx, ty) ? map.occupied[ty * map.w + tx] : 0;
+    const e = id ? this.game.get(id) : null;
+    return !!(e && e.type === o.unit && e.owner === this.pid);
+  }
+  _rect(def, x, y) {
+    const map = this.game.map;
+    if (map.footprintOrigin) return map.footprintOrigin(def, x, y);
+    const fw = def.footprint?.[0] || 2, fh = def.footprint?.[1] || 2;
+    return { tx: Math.round(x / TILE - fw / 2), ty: Math.round(y / TILE - fh / 2), fw, fh };
+  }
+  overlapsPlan(def, x, y, plans = this.plannedSites()) {
+    const a = this._rect(def, x, y);
+    for (const p of plans) {
+      const b = this._rect(p.def, p.x, p.y);
+      if (a.tx < b.tx + b.fw && b.tx < a.tx + a.fw && a.ty < b.ty + b.fh && b.ty < a.ty + a.fh) return true;
+    }
+    return false;
+  }
+  // Оценка места: снап, допустимость (местность, разведка, пересечение с планом). Без побочных эффектов.
+  evalPlacement(def, wx, wy, plans = this.plannedSites()) {
     const map = this.game.map;
     let x = wx, y = wy;
-    if (p.def.placement === 'pool' && map.pools?.length) {
-      // примагничивание к ближайшему свободному месторождению
+    if (def.placement === 'pool' && map.pools?.length) {
+      // примагничивание к ближайшему свободному месторождению (не занятому планом)
       let best = null, bd = (TILE * 3.5) ** 2;
       for (const pool of map.pools) {
-        if (pool.extractor) continue;
+        if (pool.extractor && this.game.get(pool.extractor)) continue;
+        if (plans.some((p) => p.def.placement === 'pool' && Math.hypot(p.x - pool.x, p.y - pool.y) < TILE)) continue;
         const d = (pool.x - wx) ** 2 + (pool.y - wy) ** 2;
         if (d < bd) { bd = d; best = pool; }
       }
@@ -333,17 +382,66 @@ export class Controller {
     }
     let snapped = { x, y };
     try {
-      if (typeof Sim.snapPlacement === 'function') snapped = Sim.snapPlacement(this.game, p.def, x, y) || snapped;
-      else if (map.snapBuilding) snapped = map.snapBuilding(p.def, x, y);
+      if (typeof Sim.snapPlacement === 'function') snapped = Sim.snapPlacement(this.game, def, x, y) || snapped;
+      else if (map.snapBuilding) snapped = map.snapBuilding(def, x, y);
     } catch { /* ignore */ }
-    p.x = snapped.x; p.y = snapped.y;
     let valid = false;
     try {
-      if (typeof Sim.canPlaceAt === 'function') valid = !!Sim.canPlaceAt(this.game, p.def, p.x, p.y);
-      else valid = map.canPlace ? !!map.canPlace(p.def, p.x, p.y) : true;
+      if (typeof Sim.canPlaceAt === 'function') valid = !!Sim.canPlaceAt(this.game, def, snapped.x, snapped.y);
+      else valid = map.canPlace ? !!map.canPlace(def, snapped.x, snapped.y) : true;
     } catch { valid = false; }
-    if (valid && this.game.cfg?.fog !== false && !this.game.isExplored(this.team, p.x, p.y)) valid = false;
-    p.valid = valid;
+    if (valid && this.game.cfg?.fog !== false && !this.game.isExplored(this.team, snapped.x, snapped.y)) valid = false;
+    if (valid && plans.length && this.overlapsPlan(def, snapped.x, snapped.y, plans)) valid = false;
+    return { x: snapped.x, y: snapped.y, valid };
+  }
+  updatePlacement(wx, wy) {
+    const p = this.placement;
+    if (!p) return;
+    const r = this.evalPlacement(p.def, wx, wy);
+    p.x = r.x; p.y = r.y; p.valid = r.valid;
+  }
+  // После постановки в план — перенести призрак на следующее удобное место:
+  // экстрактор — к ближайшему свободному разведанному месторождению, остальное — вплотную рядом (ряд продолжается).
+  advancePlacement(fromX, fromY) {
+    const p = this.placement;
+    if (!p) return false;
+    const def = p.def, plans = this.plannedSites();
+    const ox = fromX ?? p.x, oy = fromY ?? p.y;
+    if (def.placement === 'pool') {
+      const cands = [];
+      for (const pool of this.game.map.pools || []) {
+        if (pool.extractor && this.game.get(pool.extractor)) continue;
+        if (this.game.cfg?.fog !== false && !this.game.isExplored(this.team, pool.x, pool.y)) continue;
+        cands.push({ pool, d: Math.hypot(pool.x - ox, pool.y - oy) });
+      }
+      cands.sort((a, b) => a.d - b.d);
+      for (const c of cands) {
+        const r = this.evalPlacement(def, c.pool.x, c.pool.y, plans);
+        if (r.valid) { p.x = r.x; p.y = r.y; p.valid = true; return true; }
+      }
+      this.updatePlacement(ox, oy);
+      return false;
+    }
+    const fw = (def.footprint?.[0] || 2), fh = (def.footprint?.[1] || 2);
+    const gap = fw >= 3 || fh >= 3 ? 1 : 0; // проезд между крупными зданиями
+    const sx = (fw + gap) * TILE, sy = (fh + gap) * TILE;
+    const dirs = [this._planDir, [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    for (let k = 1; k <= 3; k++) {
+      for (const d of dirs) {
+        const r = this.evalPlacement(def, ox + d[0] * sx * k, oy + d[1] * sy * k, plans);
+        if (r.valid) { p.x = r.x; p.y = r.y; p.valid = true; if (k === 1 && (d[0] === 0 || d[1] === 0)) this._planDir = d; return true; }
+      }
+    }
+    this.updatePlacement(ox, oy);
+    return false;
+  }
+  togglePlanMode(on = !this.planMode) {
+    this.planMode = on;
+    setSetting('buildPlan', on);
+    this.s.audio?.ui('click');
+    vibrate(8);
+    if (on) this.s.hud?.toast('План строительства: ставьте здания подряд, строитель выполнит по очереди', 'info');
+    this.changed();
   }
   confirmPlacement(keep = false) {
     const p = this.placement;
@@ -351,12 +449,36 @@ export class Controller {
     if (!p.valid) { this.s.audio?.ui('error'); vibrate([20, 40, 20]); this.s.hud?.toast('Здесь строить нельзя', 'error'); return false; }
     const ids = p.builders.filter((id) => this.game.get(id));
     if (!ids.length) { this.cancelPlacement(); return false; }
-    const ok = this.issue({ type: 'build', ids, unit: p.key, x: p.x, y: p.y, queue: keep }, { x: p.x, y: p.y, kind: 'assist' });
+    const plan = keep || this.planMode;
+    // в режиме плана здание добавляется в конец очереди строителя (текущая работа не прерывается)
+    const ok = this.issue({ type: 'build', ids, unit: p.key, x: p.x, y: p.y, queue: plan }, { x: p.x, y: p.y, kind: 'assist' });
     this.feedback(ok, 'build');
-    if (!keep || !ok) { this.placement = null; this.changed(); }
+    if (ok && plan) {
+      this.planLog.push({ key: p.key, x: p.x, y: p.y, ids });
+      const dx = p.x, dy = p.y;
+      this.advancePlacement(dx, dy);
+      this.changed();
+    } else if (!keep || !ok) { this.placement = null; this.planLog = []; this.changed(); }
     return ok;
   }
-  cancelPlacement() { if (this.placement) { this.placement = null; this.changed(); } }
+  /** Убрать из плана последнее поставленное здание (если строитель его ещё не начал). */
+  undoPlan() {
+    const last = this.planLog.pop();
+    if (!last) return false;
+    const ok = this.issue({ type: 'unplan', ids: last.ids, unit: last.key, x: last.x, y: last.y });
+    if (!ok) this.s.hud?.toast('Это здание уже строится', 'info');
+    this.feedback(ok, 'cancel');
+    if (this.placement) {
+      if (this.placement.key !== last.key) {
+        const def = UNITS[last.key];
+        this.placement.key = last.key; this.placement.def = def;
+      }
+      this.updatePlacement(last.x, last.y);
+    }
+    this.changed();
+    return ok;
+  }
+  cancelPlacement() { if (this.placement) { this.placement = null; this.planLog = []; this.changed(); } }
 
   // ---------------- производство и здания ----------------
   factoriesFor(key) {

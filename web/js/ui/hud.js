@@ -11,6 +11,7 @@ import { settings, vibrate } from './settings.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LONG = 450;
+const TOAST_LIFE = { info: 3200, done: 2600, error: 2600, attack: 4800 };
 
 export class Hud {
   constructor(session) {
@@ -24,6 +25,8 @@ export class Hud {
       tabs: $('tabs'), grid: $('grid'), banner: $('mode-banner'), bannerText: $('mode-text'), bannerX: $('mode-cancel'),
       place: $('place-ctl'), placeOk: $('place-ok'), placeNo: $('place-no'), toasts: $('toasts'), tip: $('tip'), fps: $('fps'),
       idle: $('idle-badge'), toolBox: $('tool-box'), toolAmove: $('tool-amove'),
+      mmToggle: $('mm-toggle'), dockMin: $('dock-min'), placeUndo: $('place-undo'), placePlan: $('place-plan'),
+      modePlan: $('mode-plan'), spec: $('spec-bar'),
     };
     this.cache = {};            // последние записанные значения (чтобы не трогать DOM зря)
     this.t = 0;
@@ -33,6 +36,7 @@ export class Hud {
     this.selSig = ''; this.actSig = '';
     this._off = [];
     this.toastMap = new Map();
+    this.toastList = [];
     this.incomeHist = [];
     this.lastPointer = 'mouse';
     this.build();
@@ -47,7 +51,9 @@ export class Hud {
     this.el.root.hidden = true;
     this.el.sel.innerHTML = ''; this.el.cmd.innerHTML = ''; this.el.tabs.innerHTML = ''; this.el.grid.innerHTML = '';
     this.el.toasts.innerHTML = ''; this.el.groups.innerHTML = '';
+    this.toastList = []; this.toastMap.clear();
     this.el.banner.hidden = true; this.el.place.hidden = true; this.el.tip.hidden = true;
+    this.el.spec.hidden = true; this.el.spec.innerHTML = ''; this.spec = null;
   }
 
   build() {
@@ -67,6 +73,19 @@ export class Hud {
     click(el.bannerX, () => { ctrl.cancelMode(); ctrl.cancelPlacement(); s.audio?.ui('click'); });
     click(el.placeOk, () => ctrl.confirmPlacement(false));
     click(el.placeNo, () => { ctrl.cancelPlacement(); s.audio?.ui('click'); });
+    click(el.placeUndo, () => ctrl.undoPlan());
+    click(el.placePlan, () => ctrl.togglePlanMode());
+    click(el.modePlan, () => ctrl.togglePlanMode());
+    click(el.mmToggle, () => {
+      document.body.classList.toggle('mm-min');
+      s.audio?.ui('click');
+      this.layout();
+    });
+    click(el.dockMin, () => {
+      document.body.classList.toggle('dock-collapsed');
+      s.audio?.ui('click');
+      requestAnimationFrame(() => this.measureDock());
+    });
     // Группы 1..9: тап — выбрать (двойной — камера), долгое нажатие — назначить
     for (let n = 1; n <= 9; n++) {
       const b = document.createElement('button');
@@ -127,8 +146,8 @@ export class Hud {
     this.lay = lay;
     let side;
     if (lay === 'desktop') side = Math.max(140, Math.min(220, Math.min(w, h) * 0.26));
-    else if (lay === 'land') side = Math.max(88, Math.min(136, h * 0.3));
-    else side = Math.max(92, Math.min(150, w * 0.28));
+    else if (lay === 'land') side = Math.max(78, Math.min(116, h * 0.27));
+    else side = Math.max(80, Math.min(124, w * 0.24));
     const sz = this.s.minimap.resize(Math.round(side), this.s.camera.dpr || 1);
     const st = document.documentElement.style;
     st.setProperty('--mm-w', sz.w + 'px'); st.setProperty('--mm-h', sz.h + 'px');
@@ -143,26 +162,45 @@ export class Hud {
       document.documentElement.style.setProperty('--dock-h', dh + 'px');
     }
     const cam = this.s.camera, mm = this.mm || { w: 150, h: 150 };
-    if (this.lay === 'land') cam.margin = { l: mm.w + 20, t: 0, r: 210, b: 0 };
-    else if (this.lay === 'port') cam.margin = { l: 0, t: 60, r: 0, b: dh + 8 };
+    const dockW = dh ? Math.round(r.width) + 8 : 0;
+    if (this.lay === 'land') cam.margin = { l: 52, t: 0, r: dockW, b: 0 };
+    else if (this.lay === 'port') cam.margin = { l: 0, t: 46, r: 0, b: dh ? dh + 8 : 0 };
     else cam.margin = { l: 0, t: 50, r: 0, b: Math.max(mm.h + 20, dh + 16) };
   }
 
   // ------------------------------------------------------------ каждый кадр
   frame() {
     const ctrl = this.ctrl, el = this.el;
+    this.tickToasts(performance.now());
     // режим / постройка
     const pl = ctrl.placement;
     const touchy = this.lastPointer !== 'mouse';
+    const nPlan = ctrl.planLog.length;
     let text = '';
-    if (pl) text = `${nameOf(pl.key)}: ` + (touchy ? 'перетащите и нажмите ✓' : 'ЛКМ — поставить, Shift — ещё, ПКМ — отмена');
-    else if (ctrl.mode) text = MODE_TEXT[ctrl.mode] || '';
+    if (pl) {
+      const nm = nameOf(pl.key);
+      if (ctrl.planMode || nPlan) text = `План: ${nm}` + (nPlan ? ` · в очереди ${nPlan}` : '') + (touchy ? '' : ' · ЛКМ — добавить, ПКМ — готово');
+      else text = `${nm}: ` + (touchy ? 'перетащите и нажмите ✓' : 'ЛКМ — поставить, Shift — в план, ПКМ — отмена');
+    } else if (ctrl.mode) text = MODE_TEXT[ctrl.mode] || '';
     if (text !== this.cache.banner) {
       this.cache.banner = text;
       el.banner.hidden = !text;
       el.bannerText.textContent = text;
       document.body.classList.toggle('mode-on', !!text);
       el.toolAmove.setAttribute('aria-pressed', ctrl.mode === 'amove' ? 'true' : 'false');
+    }
+    const planSig = (pl ? 1 : 0) + ':' + (ctrl.planMode ? 1 : 0) + ':' + nPlan + ':' + touchy;
+    if (planSig !== this.cache.planSig) {
+      this.cache.planSig = planSig;
+      const pm = ctrl.planMode ? 'true' : 'false';
+      el.placePlan.setAttribute('aria-pressed', pm);
+      el.modePlan.setAttribute('aria-pressed', pm);
+      el.modePlan.hidden = !pl || touchy;
+      el.placeUndo.hidden = !nPlan;
+      el.placeNo.classList.toggle('done', nPlan > 0);
+      el.placeNo.textContent = nPlan ? 'Готово' : '✕';
+      el.placeNo.setAttribute('aria-label', nPlan ? 'Завершить план' : 'Отмена');
+      el.placePlan.innerHTML = '+' + (nPlan ? `<span class="pcn">${nPlan}</span>` : '');
     }
     const showPlace = !!pl && touchy;
     if (showPlace !== this.cache.place) { this.cache.place = showPlace; el.place.hidden = !showPlace; }
@@ -171,10 +209,12 @@ export class Hud {
       const p = cam.toScreen(pl.x, pl.y);
       const hh = (pl.def.footprint?.[1] || 2) * 10 * cam.zoom;
       const W = innerWidth, H = innerHeight;
-      let x = p.x - 63, y = p.y + hh + 14;
-      const bottomLimit = H - (cam.margin.b || 0) - 64;
-      if (y > bottomLimit) y = p.y - hh - 70;
-      x = Math.max(cam.margin.l + 6, Math.min(W - cam.margin.r - 132, x));
+      const pw = el.place.offsetWidth || 132, ph = el.place.offsetHeight || 56;
+      let x = p.x - pw / 2, y = p.y + hh + 14;
+      let bottomLimit = H - (cam.margin.b || 0) - ph - 8;
+      if (!el.banner.hidden && this.lay === 'port') bottomLimit = Math.min(bottomLimit, el.banner.getBoundingClientRect().top - ph - 8);
+      if (y > bottomLimit) y = p.y - hh - ph - 14;
+      x = Math.max(cam.margin.l + 6, Math.min(W - cam.margin.r - pw - 6, x));
       y = Math.max(cam.margin.t + 6, Math.min(bottomLimit, y));
       el.place.style.transform = `translate(${x | 0}px, ${y | 0}px)`;
       if (pl.valid !== this.cache.plValid) { this.cache.plValid = pl.valid; el.placeOk.disabled = !pl.valid; }
@@ -186,7 +226,7 @@ export class Hud {
     if (!force && now - this.t < 125) return;
     this.t = now;
     const game = this.game, ctrl = this.ctrl, p = game.players[ctrl.pid];
-    if (!p) return;
+    if (!p) { this.updateSpectator(); return; }
     ctrl.prune();
     // верхняя панель
     this.set('credits', fmtNum(p.credits), this.el.credits);
@@ -217,9 +257,13 @@ export class Hud {
       if (gsig !== this.cache.groups) {
         this.cache.groups = gsig;
         const counts = gsig.split(',');
+        let nextSet = false;
         for (const b of this.el.groups.children) {
           const n2 = +counts[+b.dataset.g];
           b.classList.toggle('has', n2 > 0);
+          const next = !n2 && !nextSet;
+          if (next) nextSet = true;
+          b.classList.toggle('next', next);
           b.querySelector('small').textContent = n2 ? n2 : '';
         }
       }
@@ -227,6 +271,61 @@ export class Hud {
     this.renderSel();
     this.renderAct();
     if (settings.showFps) this.el.fps.hidden = false;
+  }
+
+  // ------------------------------------------------------------ наблюдение (битва ИИ)
+  updateSpectator() {
+    const game = this.game, ctrl = this.ctrl, el = this.el;
+    ctrl.prune();
+    this.set('time', fmtTime(game.time), this.el.time);
+    const sp = this.s.speed;
+    this.set('speed', '×' + String(sp).replace('.', ','), this.el.speed);
+    if (sp !== this.cache.spcls) { this.cache.spcls = sp; this.el.speed.className = 'hb' + (sp < 1 ? ' slow' : sp > 1 ? ' fast' : ''); }
+    if (!this.spec) {
+      el.spec.hidden = false;
+      el.spec.innerHTML = '';
+      const all = document.createElement('button');
+      all.className = 'sp-all';
+      all.textContent = 'Всё поле';
+      all.title = 'Смотреть без тумана войны';
+      all.addEventListener('click', () => this.s.setView(null));
+      el.spec.appendChild(all);
+      const rows = game.players.map((pl) => {
+        const b = document.createElement('button');
+        b.className = 'sp-row';
+        b.title = `Смотреть глазами: ${pl.name}`;
+        b.innerHTML = `<i style="background:${pl.color?.main || '#888'}"></i><span class="nm"></span><span class="v"></span><span class="sub"><span>армия <b class="a"></b></span><span>юн. <b class="u"></b></span><span>+<b class="inc"></b>/с</span></span>`;
+        b.querySelector('.nm').textContent = pl.name;
+        b.addEventListener('click', () => this.s.setView(this.s.viewPid === pl.id ? null : pl.id));
+        el.spec.appendChild(b);
+        return { pl, b, v: b.querySelector('.v'), a: b.querySelector('.a'), u: b.querySelector('.u'), inc: b.querySelector('.inc'), sig: '' };
+      });
+      this.spec = { all, rows };
+    }
+    if (!this._specT || performance.now() - this._specT > 400) {
+      this._specT = performance.now();
+      const army = new Map(), units = new Map();
+      for (const e of game.list) {
+        if (e.dead || e.def?.isBuilding) continue;
+        units.set(e.owner, (units.get(e.owner) || 0) + 1);
+        if (!e.def.canBuild && e.def.weapons?.length) army.set(e.owner, (army.get(e.owner) || 0) + (e.def.cost || 0));
+      }
+      for (const r of this.spec.rows) {
+        const pl = r.pl;
+        const sig = [Math.floor(pl.credits), army.get(pl.id) || 0, units.get(pl.id) || 0, Math.round(pl.income || 0), pl.defeated, this.s.viewPid === pl.id].join('|');
+        if (sig === r.sig) continue;
+        r.sig = sig;
+        r.v.textContent = fmtNum(pl.credits) + ' кр.';
+        r.a.textContent = fmtNum(army.get(pl.id) || 0);
+        r.u.textContent = String(units.get(pl.id) || 0);
+        r.inc.textContent = String(Math.round(pl.income || 0));
+        r.b.classList.toggle('dead', !!pl.defeated);
+        r.b.classList.toggle('on', this.s.viewPid === pl.id);
+      }
+      this.spec.all.classList.toggle('on', this.s.viewPid == null);
+    }
+    this.renderSel();
+    this.renderAct();
   }
 
   set(key, val, node) {
@@ -251,11 +350,13 @@ export class Hud {
     if (sig !== this.selSig) {
       this.selSig = sig;
       el.sel.classList.toggle('empty', !ents.length);
+      const none = !ents.length;
+      if (none !== document.body.classList.contains('no-sel')) {
+        document.body.classList.toggle('no-sel', none);
+        requestAnimationFrame(() => this.measureDock());
+      }
       if (!ents.length) {
-        const touch = document.body.classList.contains('touch');
-        el.sel.innerHTML = `<div class="sel-hint">${touch
-          ? 'Коснитесь юнита, чтобы выделить. <b>Долгое нажатие и ведение</b> — рамка.'
-          : '<b>ЛКМ</b> — выделить, <b>рамка</b> — несколько, <b>ПКМ</b> — приказ.'}</div>`;
+        el.sel.innerHTML = '';
         this.selDyn = null;
       } else if (ents.length === 1) this.buildSingle(ents[0]);
       else this.buildMulti(ents);
@@ -301,11 +402,11 @@ export class Hud {
     const ci = this.game.players[e.owner]?.colorIndex ?? 0;
     const w = weaponChips(def);
     el.sel.innerHTML = `
-      <div class="sel-top"><span>${own ? 'Выделено' : enemy ? 'Противник' : 'Союзник'}</span><button class="x" data-x aria-label="Снять выделение">✕</button></div>
+      <div class="sel-top"><span>${own ? 'Выделено' : ctrl.spectator ? '' : enemy ? 'Противник' : 'Союзник'}</span><button class="x" data-x aria-label="Снять выделение">✕</button></div>
       <div class="sel-one">
         <img class="big" src="${iconURL(e.type, ci, 64)}" alt="">
         <div>
-          <div class="sel-name">${esc(def.name || e.type)} ${def.tier ? `<span class="tierb">T${def.tier}</span>` : ''}${enemy ? '<span class="enemy">враг</span>' : ''}</div>
+          <div class="sel-name">${esc(def.name || e.type)} ${def.tier ? `<span class="tierb">T${def.tier}</span>` : ''}${ctrl.spectator ? `<span class="owner"><i style="background:${this.game.players[e.owner]?.color?.main || '#888'}"></i>${esc(this.game.players[e.owner]?.name || '')}</span>` : enemy ? '<span class="enemy">враг</span>' : ''}</div>
           <div class="sel-desc">${esc(def.desc || '')}</div>
           <div class="hpbar"><i></i></div>
           <div class="hptext"><span class="hpt"></span><span class="st"></span></div>
@@ -476,7 +577,7 @@ export class Hud {
     for (const c of cmds) {
       const [label, key, fn] = DEF[c];
       const b = document.createElement('button');
-      b.className = 'cb' + (c === 'sell' ? ' danger' : '');
+      b.className = 'cb' + (c === 'sell' ? ' danger' : '') + (c === 'upgrade' ? ' upg' : '');
       let extra = '';
       if (c === 'upgrade') {
         const e = ctrl.own().find((x) => x.def?.upgradeTo);
@@ -580,32 +681,59 @@ export class Hud {
   hideTip() { clearTimeout(this.tipTimer); this.el.tip.hidden = true; this.tipSticky = false; }
 
   // ------------------------------------------------------------ уведомления
-  toast(text, kind = 'info') {
+  // Компактная лента: не больше 2–4 штук, повторы склеиваются в «×N», срок жизни считается в кадре
+  // (без отдельных setTimeout — ни одно уведомление не «залипает»). Тап — к месту события и скрыть.
+  toast(text, kind = 'info', pos = null) {
     if (!text) return;
     const now = performance.now();
-    const ex = this.toastMap.get(text);
-    if (ex && now - ex.t < 2500 && ex.node.isConnected) {
-      ex.n++; ex.t = now;
-      ex.node.textContent = `${text} ×${ex.n}`;
-      clearTimeout(ex.timer);
-      ex.timer = setTimeout(() => this.dropToast(text), 3500);
+    const life = TOAST_LIFE[kind] || TOAST_LIFE.info;
+    const key = kind + '|' + text;
+    const ex = this.toastMap.get(key);
+    if (ex && !ex.leaving && ex.node.isConnected) {
+      ex.n++; ex.until = now + life;
+      if (pos) ex.pos = pos;
+      ex.cnt.textContent = '×' + ex.n;
+      ex.node.classList.remove('bump'); void ex.node.offsetWidth; ex.node.classList.add('bump');
       return;
     }
     const node = document.createElement('div');
-    node.className = 'toast ' + kind;
-    node.textContent = text;
+    node.className = 'toast ' + kind + (pos ? ' has-pos' : '');
+    const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = text;
+    const cnt = document.createElement('b'); cnt.className = 'tn';
+    node.append(tx, cnt);
+    const rec = { key, node, cnt, n: 1, until: now + life, pos, kind, leaving: false, removeAt: 0 };
+    node.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (rec.pos) this.s.camera.flyTo(rec.pos.x, rec.pos.y);
+      this.dropToast(rec);
+    });
     this.el.toasts.appendChild(node);
-    while (this.el.toasts.children.length > 4) this.el.toasts.firstElementChild.remove();
-    const rec = { node, t: now, n: 1 };
-    rec.timer = setTimeout(() => this.dropToast(text), kind === 'attack' ? 4500 : 3500);
-    this.toastMap.set(text, rec);
+    this.toastMap.set(key, rec);
+    this.toastList.push(rec);
+    // лимит видимых: сначала уходят самые старые не-боевые
+    const max = this.lay === 'desktop' ? 4 : 2;
+    let live = this.toastList.filter((r) => !r.leaving);
+    while (live.length > max) {
+      const victim = live.find((r) => r.kind !== 'attack' && r !== rec) || live[0];
+      this.dropToast(victim, true);
+      live = this.toastList.filter((r) => !r.leaving);
+    }
   }
-  dropToast(text) {
-    const r = this.toastMap.get(text);
-    if (!r) return;
-    this.toastMap.delete(text);
-    r.node.classList.add('out');
-    setTimeout(() => r.node.remove(), 360);
+  dropToast(rec, fast = false) {
+    if (!rec || rec.leaving) return;
+    rec.leaving = true;
+    if (this.toastMap.get(rec.key) === rec) this.toastMap.delete(rec.key);
+    rec.node.classList.add('out');
+    rec.removeAt = performance.now() + (fast ? 120 : 340);
+  }
+  tickToasts(now) {
+    const L = this.toastList;
+    if (!L.length) return;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const r = L[i];
+      if (!r.leaving && now > r.until) this.dropToast(r);
+      if (r.leaving && now >= r.removeAt) { r.node.remove(); L.splice(i, 1); }
+    }
   }
 
   // визуальный отклик долгого нажатия

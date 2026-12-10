@@ -7,6 +7,7 @@ import { MenuBackground } from './menuBg.js';
 import { Session } from './session.js';
 import { mapBaseCanvas } from './minimap.js';
 import { fmtTime, fmtNum } from './unitInfo.js';
+import { Report } from './report.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -156,6 +157,7 @@ export class App {
     $('#sk-cap').addEventListener('change', (e) => { this.sk.cap = +e.target.value; });
     $('#sk-victory').addEventListener('change', (e) => { this.sk.victory = e.target.value; });
     $('#sk-fog').addEventListener('change', (e) => { this.sk.fog = e.target.checked; });
+    $('#sk-spectate').addEventListener('change', (e) => { this.sk.spectate = e.target.checked; this.normalizeSlots(); this.renderSkirmish(); });
   }
   mapInfo(id) { return MAP_LIST.find((m) => m.id === id) || MAP_LIST[0] || { id, name: 'Карта', players: 2, size: 'M' }; }
   normalizeSlots() {
@@ -173,6 +175,8 @@ export class App {
     if (hum < 0) slots[0].type = 'human';
     slots.forEach((s, i) => { if (s.type === 'human' && i !== (hum < 0 ? 0 : hum)) s.type = 'normal'; });
     sk.slots = slots;
+    // наблюдение: «Вы» не участвует — все места у ИИ
+    if (sk.spectate) slots.forEach((s) => { if (s.type === 'human') s.type = 'normal'; });
   }
   freeColor(slots) {
     for (let c = 0; c < TEAM_COLORS.length; c++) if (!slots.some((s) => s.color === c)) return c;
@@ -207,7 +211,7 @@ export class App {
     sk.slots.forEach((s, i) => {
       const row = document.createElement('div');
       row.className = 'slot' + (s.type === 'closed' ? ' closed' : '');
-      const types = SLOT_TYPES.filter((t) => t.v !== 'closed' || i > 0)
+      const types = SLOT_TYPES.filter((t) => (t.v !== 'closed' || i > 0) && !(sk.spectate && t.v === 'human'))
         .map((t) => `<option value="${t.v}" ${t.v === s.type ? 'selected' : ''}>${t.t}</option>`).join('');
       const short = innerWidth < 600;
       const teams = Array.from({ length: Math.max(2, sk.count) }, (_, k) => `<option value="${k}" ${k === s.team ? 'selected' : ''}>${short ? 'К' : 'Команда '}${k + 1}</option>`).join('');
@@ -233,6 +237,8 @@ export class App {
     if (!$('#sk-cap').value) $('#sk-cap').value = '250';
     $('#sk-victory').value = sk.victory;
     $('#sk-fog').checked = !!sk.fog;
+    $('#sk-spectate').checked = !!sk.spectate;
+    document.querySelector('[data-action="start-skirmish"] b').textContent = sk.spectate ? 'Смотреть бой' : 'В бой';
     $('#sk-error').textContent = '';
     this.renderPreview();
   }
@@ -287,9 +293,14 @@ export class App {
     const sk = this.sk;
     const active = sk.slots.map((s, i) => ({ ...s, i })).filter((s) => s.type !== 'closed');
     if (active.length < 2) return { error: 'Нужно минимум два игрока' };
+    if (new Set(active.map((s) => s.team)).size < 2) return { error: 'Нужны хотя бы две разные команды' };
+    if (sk.spectate) {
+      // битва ИИ: локального игрока нет (localPlayer = -1), камера — наблюдатель
+      const players = active.map((s, k) => ({ name: `ИИ ${k + 1} · ${DIFF_NAMES[s.type] || s.type}`, team: s.team, colorIndex: s.color, ai: s.type === 'human' ? 'normal' : s.type }));
+      return { mapId: sk.mapId, players, localPlayer: -1, spectator: true, startCredits: sk.credits, unitCap: sk.cap, fog: sk.fog, victory: sk.victory };
+    }
     const human = active.find((s) => s.type === 'human');
     if (!human) return { error: 'Нужен слот «Вы»' };
-    if (new Set(active.map((s) => s.team)).size < 2) return { error: 'Нужны хотя бы две разные команды' };
     // «Вы» — первым (localPlayer = 0), стартовые позиции сохраняем порядком
     const players = active.map((s) => ({
       name: s.type === 'human' ? 'Вы' : `ИИ (${DIFF_NAMES[s.type] || s.type})`,
@@ -345,6 +356,7 @@ export class App {
     $('#overlay').hidden = true;
     $$('.ov-card').forEach((c) => c.classList.remove('active'));
     document.body.classList.remove('settings-open');
+    this.report?.destroy(); this.report = null;
     if (this.session) { this.session.destroy(); this.session = null; window.__session = null; window.__game = null; }
     document.body.classList.remove('in-game');
     document.body.classList.add('in-menu');
@@ -368,6 +380,7 @@ export class App {
   }
   showOverlay(name) {
     $('#overlay').hidden = false;
+    $('#rotate-hint').hidden = true;
     $$('.ov-card').forEach((c) => c.classList.toggle('active', c.dataset.ov === name));
     this.session?.setOverlay(true);
   }
@@ -385,6 +398,8 @@ export class App {
   }
   openPause(session) {
     if (this.ovStack.length) return;
+    const sur = $('[data-action="surrender"]');
+    if (sur) sur.hidden = !!session?.spectatorMode;
     this.audio.ui('click');
     this.pushOverlay('pause');
   }
@@ -414,22 +429,32 @@ export class App {
 
   showEnd(session, win) {
     if (session !== this.session) return;
-    const g = session.game, me = g.players[g.localPlayer];
-    $('#end-badge').className = 'end-badge ' + (win ? 'win' : 'lose');
-    $('#end-badge').textContent = win ? '★' : '✕';
-    $('#end-title').textContent = win ? 'Победа' : 'Поражение';
-    $('#end-sub').textContent = `Время боя: ${fmtTime(g.time)} · ${this.mapInfo(g.map.id)?.name || g.map.name || ''}`;
-    const rows = g.players.map((p) => {
-      const st = p.stats || {};
-      const winTeam = g.winnerTeam != null && p.team === g.winnerTeam;
-      return `<tr class="${p.id === g.localPlayer ? 'me' : ''}"><td><span class="pcolor" style="background:${p.color?.main}"></span>${esc(p.name)}${winTeam ? ' ★' : p.defeated ? ' <span class="muted">✕</span>' : ''}</td>
-        <td>${p.team + 1}</td><td>${fmtNum(st.unitsBuilt)}</td><td>${fmtNum(st.unitsLost)}</td><td>${fmtNum(st.kills)}</td><td>${fmtNum(st.earned)}</td><td>${fmtNum(st.spent)}</td></tr>`;
-    }).join('');
-    $('#end-table').innerHTML = `<thead><tr><th>Игрок</th><th>Ком.</th><th>Построено</th><th>Потеряно</th><th>Уничтожено</th><th>Заработано</th><th>Потрачено</th></tr></thead><tbody>${rows}</tbody>`;
+    const g = session.game, spectator = !!session.spectatorMode;
+    const winners = g.players.filter((p) => g.winnerTeam != null && p.team === g.winnerTeam);
+    const badge = $('#end-badge');
+    if (spectator) {
+      badge.className = 'end-badge win';
+      badge.textContent = '◉';
+      $('#end-title').textContent = g.over ? (winners.length ? `Победа: ${winners.map((p) => p.name).join(', ')}` : 'Ничья') : 'Итоги боя';
+    } else {
+      badge.className = 'end-badge ' + (win ? 'win' : 'lose');
+      badge.textContent = win ? '★' : '✕';
+      $('#end-title').textContent = win ? 'Победа' : 'Поражение';
+    }
+    $('#end-sub').textContent = `Время боя: ${fmtTime(g.time)} · ${this.mapInfo(g.map.id)?.name || g.map.name || ''} · игроков: ${g.players.length}`;
+    this.report?.destroy();
+    this.report = null;
+    try {
+      this.report = new Report($('#end-report'), session, { win, spectator });
+      this.report.render();
+    } catch (err) {
+      console.error('[report]', err);
+      $('#end-report').textContent = 'Не удалось построить отчёт: ' + (err?.message || err);
+    }
     $('#btn-watch').hidden = g.over;
     this.ovStack = ['end'];
     this.showOverlay('end');
-    this.audio.ui(win ? 'win' : 'lose');
+    if (!spectator) this.audio.ui(win ? 'win' : 'lose');
   }
 
   // ---------------------------------------------------------------- PWA, экран

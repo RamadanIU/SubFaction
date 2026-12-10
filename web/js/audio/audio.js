@@ -227,7 +227,7 @@ export class AudioEngine {
     this.camera = camera;
     const offs = [];
     const team = game.players[localPlayer]?.team;
-    const visible = (x, y) => game.cfg?.fog === false || game.isVisible(team, x, y);
+    const visible = (x, y) => team == null || game.cfg?.fog === false || game.isVisible(team, x, y);
     offs.push(game.on('fire', (e, wi) => {
       if (!e || !visible(e.x, e.y)) return;
       const w = e.def?.weapons?.[wi ?? 0];

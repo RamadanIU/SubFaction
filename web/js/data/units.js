@@ -33,7 +33,7 @@ export const UNITS = {
     category: 'building', tier: 1, isBuilding: true, isHQ: true, move: 'none', layer: 'ground',
     radius: 38, footprint: [4, 4], placement: 'land',
     hp: 5000, armor: 6, cost: 3000, buildTime: 120, sight: 360, income: 8,
-    builds: ['builder'],
+    builds: ['builder', 'recon_drone'],
     weapons: [{ name: 'Спаренный пулемёт', range: 200, damage: 9, reload: 0.5, projectile: 'bullet', projSpeed: 750, targets: GS, turret: true, barrel: 12 }],
   },
   extractor: {
@@ -231,6 +231,11 @@ export const UNITS = {
     name: 'Самолёт-разведчик', desc: 'Скоростная воздушная разведка без вооружения',
     category: 'air', tier: 1, move: 'air', layer: 'air', air: 'plane', radius: 11,
     hp: 110, armor: 0, cost: 180, buildTime: 10, sight: 420, speed: 190, turnRate: 2.6, accel: 200, weapons: [],
+  },
+  recon_drone: {
+    name: 'Дрон-разведчик', desc: 'Беспилотник со стабилизированной оптикой: очень большой обзор, замечает подлодки, без оружия',
+    category: 'air', tier: 1, move: 'air', layer: 'air', air: 'heli', radius: 9,
+    hp: 80, armor: 0, cost: 160, buildTime: 9, sight: 640, detect: 180, speed: 115, turnRate: 4.5, accel: 180, weapons: [],
   },
   gunship: {
     name: 'Ударный вертолёт', desc: 'Ракеты по наземным целям и кораблям',

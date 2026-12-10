@@ -23,8 +23,9 @@ export class Renderer {
     this.camera = camera;
     this.terrain = null;
     guard('terrain-init', () => { this.terrain = new TerrainRenderer(game.map); });
-    this.team = game.players[game.localPlayer]?.team ?? 0;
+    this.team = game.players[game.localPlayer]?.team ?? null; // null — наблюдатель видит всё
     this.localPlayer = game.localPlayer;
+    this.spectator = !game.players[game.localPlayer];
     this.quality = 'high';
     // корзины по слоям (переиспользуются)
     this.b = { sub: [], sea: [], gb: [], gu: [], air: [] };
@@ -54,7 +55,7 @@ export class Renderer {
     guard('projectiles', () => Sprites.drawProjectiles?.(ctx, game));
     this.drawList(b.air);
     guard('effects', () => Sprites.drawEffects?.(ctx, game));
-    if (game.cfg?.fog !== false && this.terrain?.drawFog && !(ov && ov.revealAll)) {
+    if (game.cfg?.fog !== false && this.team != null && this.terrain?.drawFog && !(ov && ov.revealAll)) {
       guard('fog', () => this.terrain.drawFog(ctx, camera, game, this.team));
     }
     // map border
@@ -65,8 +66,12 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  /** Чьими глазами смотреть (наблюдатель): номер команды или null — всё видно. */
+  setView(team) { this.team = team ?? null; }
+
   isEntityVisible(e) {
     if (e.dead || e.carriedBy != null) return false;
+    if (this.team == null) return true;
     const game = this.game;
     if (e.team === this.team) return true;
     // Сначала правило симуляции (то же, по которому стреляют: учитывает сонар/радар), затем мир.
@@ -180,7 +185,7 @@ export class Renderer {
       if (!this.isEntityVisible(e)) continue;
       const own = e.owner === this.localPlayer;
       const enemy = game.areEnemies(this.localPlayer, e.owner);
-      const col = own ? '#4ade80' : enemy ? '#f87171' : '#facc15';
+      const col = this.spectator ? (game.players[e.owner]?.color?.main || '#e5e7eb') : own ? '#4ade80' : enemy ? '#f87171' : '#facc15';
       if (e.def?.isBuilding) this.brackets(e, col, px);
       else this.ring(e, col, px);
     }
@@ -195,6 +200,9 @@ export class Renderer {
         ctx.globalAlpha = 1;
       }
     }
+
+    // План строительства: здания в очереди строителей (ещё не начатые)
+    if (ov.plans?.length) this.drawPlans(ov.plans, px, !!ov.planFocus);
 
     // Призрак здания
     if (ov.placement) this.drawGhost(ov.placement, px);
@@ -222,7 +230,7 @@ export class Renderer {
       const selected = sel?.has(e.id);
       const hpMax = e.maxHp || e.def?.hp || 1;
       const hp = Math.max(0, e.hp) / hpMax;
-      const own = e.owner === this.localPlayer;
+      const own = this.spectator || e.owner === this.localPlayer;
       const building = (e.built ?? 1) < 1;
       const show = selected || e.id === ov.hoverId || mode === 'always' || (mode === 'damaged' && hp < 0.999) || (own && (building || e.upgrading || e.queue?.length));
       if (!show) continue;
@@ -305,6 +313,42 @@ export class Renderer {
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.moveTo(x, y - 16 * px); ctx.lineTo(x + 10 * px, y - 12.5 * px); ctx.lineTo(x, y - 9 * px); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.ellipse(x, y, 4 * px, 2 * px, 0, 0, TAU); ctx.stroke();
+  }
+
+  drawPlans(plans, px, focus) {
+    const ctx = this.ctx, game = this.game;
+    const t = this.time;
+    for (const p of plans) {
+      const def = p.def;
+      const fw = def.footprint?.[0] || 2, fh = def.footprint?.[1] || 2;
+      const w = fw * TILE, h = fh * TILE, x0 = p.x - w / 2, y0 = p.y - h / 2;
+      ctx.save();
+      ctx.globalAlpha = focus ? 0.38 : 0.2;
+      const fake = {
+        id: -1, type: p.key, def, owner: this.localPlayer, team: this.team, x: p.x, y: p.y,
+        angle: Math.PI / 2, turrets: (def.weapons || []).map(() => Math.PI / 2), hp: def.hp, built: 1, dead: false,
+        orders: [], queue: [], cargo: [], cooldowns: [], ghost: true,
+      };
+      try { Sprites.drawEntity(ctx, fake, game); } catch { /* без спрайта */ }
+      ctx.restore();
+      const a = focus ? 0.75 + 0.2 * Math.sin(t * 3) : 0.35;
+      ctx.fillStyle = `rgba(250,204,21,${focus ? 0.1 : 0.05})`;
+      ctx.fillRect(x0, y0, w, h);
+      ctx.setLineDash([6 * px, 4 * px]);
+      ctx.strokeStyle = `rgba(250,204,21,${a})`; ctx.lineWidth = 1.6 * px;
+      ctx.strokeRect(x0, y0, w, h);
+      ctx.setLineDash([]);
+      if (focus) {
+        // номер в очереди строителя
+        const r = 8 * px, cx = x0 + r + 2 * px, cy = y0 + r + 2 * px;
+        ctx.fillStyle = 'rgba(20,24,30,0.85)';
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(250,204,21,0.9)'; ctx.lineWidth = 1.2 * px; ctx.stroke();
+        ctx.fillStyle = '#fde68a'; ctx.font = `800 ${10 * px}px system-ui, sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(p.n), cx, cy + 0.5 * px);
+      }
+    }
   }
 
   drawGhost(pl, px) {

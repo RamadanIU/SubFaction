@@ -11,8 +11,10 @@ import { Hud } from './hud.js';
 import { Minimap } from './minimap.js';
 import { settings, qualityDpr, vibrate } from './settings.js';
 import { clearIconCache } from './unitInfo.js';
+import { StatsRecorder } from './stats.js';
 
 export const SPEEDS = [0.5, 1, 1.5, 2];
+export const SPEEDS_SPECTATOR = [0.5, 1, 2, 4, 8];
 const QUALITIES = ['low', 'medium', 'high'];
 
 export class Session {
@@ -23,6 +25,10 @@ export class Session {
     this.canvas = document.getElementById('game');
     this.game = new Game(cfg);
     this.game.quality = settings.quality; // подсказка симуляции/эффектам (кол-во частиц)
+    this.stats = new StatsRecorder(this.game).attach();
+    this.spectatorMode = !this.game.players[this.game.localPlayer]; // битва ИИ: игрок только наблюдает
+    this.viewTeam = this.spectatorMode ? null : this.game.players[this.game.localPlayer].team;
+    document.body.classList.toggle('spectator', this.spectatorMode);
     this.camera = new Camera();
     this.camera.setWorld(this.game.map.width, this.game.map.height);
     this.renderer = new Renderer(this.canvas, this.game, this.camera);
@@ -51,12 +57,14 @@ export class Session {
     // старт камеры у своей базы
     const base = this.ctrl.baseCenter() || { x: this.game.map.width / 2, y: this.game.map.height / 2 };
     this.camera.zoom = Math.min(this.camera.maxZoom, Math.max(this.camera.minZoom, Math.min(innerWidth, innerHeight) < 600 ? 0.85 : 1));
+    if (this.spectatorMode) this.camera.zoom = Math.max(this.camera.minZoom, Math.min(1, 0.6));
     this.camera.centerOn(base.x, base.y);
     try { this.renderer.terrain?.prewarm?.(base.x, base.y); } catch (err) { console.warn('[prewarm]', err); }
     this.detachAudio = this.audio.attach(this.game, this.camera, this.game.localPlayer);
     this.audio.setMusicMood('battle');
     this.hud.update(performance.now(), true);
     if (this.game.players[this.game.localPlayer]) this.hud.toast('Бой начался. Стройте экстракторы на месторождениях!', 'info');
+    else this.hud.toast('Наблюдение: нажмите на игрока в панели, чтобы смотреть его глазами', 'info');
   }
 
   bindGame() {
@@ -68,7 +76,7 @@ export class Session {
       if (kind === 'attack') { lastSimAttack = g.time; seenSim = true; }
       if (pos && pos.x != null) ctrl.pushEvent(pos.x, pos.y, kind === 'attack');
       if (kind === 'attack') vibrate([30, 60, 30]);
-      this.hud.toast(text, kind || 'info');
+      this.hud.toast(text, kind || 'info', pos && pos.x != null ? pos : null);
     });
     on('damaged', (e, attacker) => {
       if (!e || e.owner !== pid) return;
@@ -82,7 +90,7 @@ export class Session {
         const onScreen = e.x > vis.x0 && e.x < vis.x1 && e.y > vis.y0 && e.y < vis.y1;
         if (!onScreen) {
           lastAttackToast = g.time;
-          this.hud.toast(e.def?.isBuilding ? 'База атакована! (Пробел — к месту)' : 'Наши войска атакованы!', 'attack');
+          this.hud.toast(e.def?.isBuilding ? 'База атакована!' : 'Наши войска атакованы!', 'attack', { x: e.x, y: e.y });
           this.audio.ui('alert');
           vibrate([30, 60, 30]);
         }
@@ -97,6 +105,10 @@ export class Session {
     });
     on('gameOver', (winnerTeam) => {
       const me = g.players[pid];
+      if (this.ended && this.spectating) { // после поражения игрок досмотрел бой — показать итоговый отчёт
+        setTimeout(() => this.app.showEnd(this, !!(me && winnerTeam === me.team)), 1400);
+        return;
+      }
       this.finish(me && winnerTeam === me.team);
     });
   }
@@ -141,7 +153,7 @@ export class Session {
     if (!this.paused && !this.overlayOpen && !g.over) {
       this.acc += dt * this.speed;
       let steps = 0;
-      const maxSteps = 8;
+      const maxSteps = this.spectatorMode ? 24 : 8;
       while (this.acc >= DT && steps < maxSteps) {
         try { g.step(); } catch (err) { this.reportError(err); }
         this.acc -= DT; steps++;
@@ -156,6 +168,8 @@ export class Session {
       selection: this.ctrl.selection,
       hpMode: settings.hpBars,
       placement: this.ctrl.placement,
+      plans: this.ctrl.spectator ? null : this.ctrl.plannedSites(),
+      planFocus: !!this.ctrl.placement || this.ctrl.own().some((e) => e.def?.canBuild),
       box: this.input.box,
       markers: this.ctrl.markers,
       hoverId: this.input.hoverId,
@@ -190,15 +204,28 @@ export class Session {
   }
 
   changeSpeed(dir, cycle = false) {
-    let i = SPEEDS.indexOf(this.speed);
+    const L = this.spectatorMode ? SPEEDS_SPECTATOR : SPEEDS;
+    let i = L.indexOf(this.speed);
     if (i < 0) i = 1;
-    i = cycle ? (i + 1) % SPEEDS.length : Math.max(0, Math.min(SPEEDS.length - 1, i + dir));
-    this.speed = SPEEDS[i];
+    i = cycle ? (i + 1) % L.length : Math.max(0, Math.min(L.length - 1, i + dir));
+    this.speed = L[i];
     this.audio.ui('click');
     this.hud.update(performance.now(), true);
   }
 
   requestPause() { this.app.openPause(this); }
+
+  /** Наблюдатель: смотреть глазами игрока pid (туман его команды) или всё сразу (null). */
+  setView(pid) {
+    const p = pid == null ? null : this.game.players[pid];
+    this.viewPid = p ? p.id : null;
+    this.viewTeam = p ? p.team : null;
+    this.renderer.setView(this.viewTeam);
+    this.ctrl.team = this.viewTeam;
+    this.minimap.fogVer = -1;
+    this.audio.ui('click');
+    this.hud.update(performance.now(), true);
+  }
   setOverlay(open) {
     this.overlayOpen = open;
     document.body.classList.toggle('paused', open);
@@ -220,9 +247,10 @@ export class Session {
     this.input.detach();
     this.minimap.detach();
     this.hud.destroy();
+    this.stats?.detach();
     for (const f of this._offs) f();
     this.detachAudio?.();
-    document.body.classList.remove('paused', 'mode-on', 'cur-cross', 'cur-place', 'cur-grab');
+    document.body.classList.remove('paused', 'mode-on', 'cur-cross', 'cur-place', 'cur-grab', 'spectator', 'no-sel', 'dock-collapsed');
     const ctx = this.canvas.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
