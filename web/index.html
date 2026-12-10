@@ -63,7 +63,7 @@
       <button class="icon-btn" data-action="fullscreen" title="Полный экран" aria-label="Полный экран">⛶</button>
       <button class="icon-btn" data-action="install" title="Установить приложение" aria-label="Установить" hidden>⤓</button>
     </div>
-    <div class="version">v0.1 · офлайн-готово</div>
+    <div class="version">v0.2 · офлайн-готово</div>
   </section>
 
   <!-- Схватка -->
@@ -94,6 +94,7 @@
         <label class="field"><span>Условие победы</span><select id="sk-victory">
           <option value="buildings">Все здания и строители</option><option value="hq">Командные центры</option></select></label>
         <label class="field switch"><span>Туман войны</span><input type="checkbox" id="sk-fog" checked><i></i></label>
+        <label class="field switch spectate"><span>Наблюдение<small>битва ИИ: все места занимают боты, вы смотрите</small></span><input type="checkbox" id="sk-spectate"><i></i></label>
       </div>
       </div>
     </div>
@@ -153,11 +154,13 @@
         <div class="howto-page active" data-page="basics">
           <ol class="steps">
             <li><b>Экономика.</b> Командный центр приносит кредиты. Стройте <i>экстракторы</i> на месторождениях — это главный доход. Стоимость списывается постепенно, по ходу стройки.</li>
-            <li><b>Строители.</b> Выделите строителя — внизу откроется панель зданий по категориям: экономика, производство, оборона, особое.</li>
+            <li><b>Строители.</b> Выделите строителя — внизу откроется панель зданий по категориям: экономика, производство, оборона, особое. Кнопка <b>«+»</b> включает план: можно сразу поставить несколько экстракторов, затем заводы — строитель выполнит всё по очереди.</li>
+            <li><b>Разведка.</b> Командный центр выпускает <i>дрон-разведчика</i> с очень большим обзором — дёшево узнать, где враг.</li>
             <li><b>Заводы.</b> Наземный завод, авиазавод и верфь выпускают войска. Выделите завод и закажите юнитов; повторное нажатие добавляет ещё один в очередь.</li>
             <li><b>Улучшения.</b> Заводы и экстракторы улучшаются до второго уровня — открывается тяжёлая техника.</li>
             <li><b>Баланс.</b> ПВО против авиации, артиллерия против зданий, подлодки против флота, тяжёлая техника медленная, но прочная.</li>
-            <li><b>Победа.</b> Уничтожьте все здания и строителей противника (или командные центры — в зависимости от правил).</li>
+            <li><b>Победа.</b> Уничтожьте все здания и строителей противника (или командные центры — в зависимости от правил). После боя — подробный отчёт с графиками экономики, армии и потерь.</li>
+            <li><b>Наблюдение.</b> В «Схватке» включите «Наблюдение» — все места займут ИИ, а вы смотрите бой с ускорением до ×8, глазами любого игрока или без тумана.</li>
           </ol>
         </div>
         <div class="howto-page" data-page="touch">
@@ -172,6 +175,9 @@
             <dt>Два пальца</dt><dd>масштаб и прокрутка</dd>
             <dt>Мини-карта</dt><dd>тап — перейти, долгое нажатие — отправить выделенных</dd>
             <dt>Постройка</dt><dd>выберите здание, перетащите призрак пальцем и нажмите ✓</dd>
+            <dt>План «+»</dt><dd>ставьте здания подряд: строитель выполнит их по очереди, призрак сам переходит на следующее место; «↶» — убрать последнее, «Готово» — выйти</dd>
+            <dt>Уведомление</dt><dd>тап — камера к месту события</dd>
+            <dt>⌄ над панелью, ⌃ у мини-карты</dt><dd>свернуть панель или мини-карту</dd>
             <dt>Завод</dt><dd>тап — заказать, долгое нажатие — отменить</dd>
             <dt>Группы 1–5</dt><dd>тап — выбрать, долгое нажатие — назначить, двойной тап — камера</dd>
             <dt>Боковая панель</dt><dd>вся армия, свободные строители, атака-движение</dd>
@@ -184,6 +190,7 @@
             <dt>Двойной клик</dt><dd>все юниты этого типа на экране</dd>
             <dt>ПКМ</dt><dd>приказ по цели: движение, атака, помощь, посадка, точка сбора</dd>
             <dt>Shift + приказ</dt><dd>добавить в очередь приказов</dd>
+            <dt>Shift + ЛКМ при постройке</dt><dd>добавить здание в план и продолжить; «+ План» — режим плана постоянно</dd>
             <dt>A / S / P / G</dt><dd>атака-движение / стоп / патруль / охрана</dd>
             <dt>Ctrl + 1…9</dt><dd>назначить группу; 1…9 — выбрать, дважды — камера</dd>
             <dt>WASD, стрелки, край экрана</dt><dd>прокрутка (A и S — приказы, если выбраны войска)</dd>
@@ -212,7 +219,7 @@
           <li>ИИ четырёх уровней сложности</li>
           <li>Туман войны, команды, разные условия победы</li>
         </ul>
-        <p class="muted">Версия 0.1 · HTML5 Canvas · WebAudio</p>
+        <p class="muted">Версия 0.2 · HTML5 Canvas · WebAudio</p>
       </div>
     </div>
   </section>
@@ -233,7 +240,8 @@
     </div>
   </div>
 
-  <div id="minimap-wrap" class="glass"><canvas id="minimap"></canvas></div>
+  <div id="minimap-wrap" class="glass"><canvas id="minimap"></canvas><button class="mm-toggle" id="mm-toggle" title="Свернуть/развернуть мини-карту" aria-label="Мини-карта"><i></i></button></div>
+  <div id="spec-bar" class="glass" hidden></div>
 
   <div id="rail" class="glass">
     <button class="rb" id="tool-box" title="Выделение рамкой пальцем" aria-pressed="false"><i class="ri ri-box"></i><span>Рамка</span></button>
@@ -245,6 +253,7 @@
   </div>
 
   <div id="dock" class="glass">
+    <button class="dock-min" id="dock-min" title="Свернуть панель" aria-label="Свернуть панель"><i></i></button>
     <div id="sel-panel" class="sel-panel"></div>
     <div id="act-panel" class="act-panel">
       <div id="cmd-row" class="cmd-row"></div>
@@ -253,8 +262,10 @@
     </div>
   </div>
 
-  <div id="mode-banner" class="glass" hidden><span id="mode-text"></span><button class="hb small" id="mode-cancel" aria-label="Отмена">✕</button></div>
+  <div id="mode-banner" class="glass" hidden><span id="mode-text"></span><button class="hb small plan-tg" id="mode-plan" aria-pressed="false" title="План: ставить несколько зданий подряд (Shift — разово)" hidden>+ План</button><button class="hb small" id="mode-cancel" aria-label="Отмена">✕</button></div>
   <div id="place-ctl" hidden>
+    <button class="pc-btn undo" id="place-undo" aria-label="Убрать последнее из плана" title="Убрать последнее из плана" hidden>↶</button>
+    <button class="pc-btn plan" id="place-plan" aria-pressed="false" aria-label="Режим плана: ставить несколько зданий подряд" title="План: ставить несколько зданий подряд">+</button>
     <button class="pc-btn ok" id="place-ok" aria-label="Построить">✓</button>
     <button class="pc-btn no" id="place-no" aria-label="Отмена">✕</button>
   </div>
@@ -283,9 +294,9 @@
       <button class="mbtn danger" data-action="confirm-yes"><b>Да</b></button>
     </div>
   </div>
-  <div class="ov-card glass wide" data-ov="end">
-    <div class="end-head"><div class="end-badge" id="end-badge"></div><h2 id="end-title">Победа</h2><p id="end-sub"></p></div>
-    <div class="end-stats"><table id="end-table"></table></div>
+  <div class="ov-card glass wide report" data-ov="end">
+    <div class="end-head"><div class="end-badge" id="end-badge"></div><div class="end-ht"><h2 id="end-title">Победа</h2><p id="end-sub"></p></div></div>
+    <div class="end-report" id="end-report"></div>
     <div class="ov-btns row">
       <button class="mbtn ghost" data-action="watch" id="btn-watch"><b>Наблюдать</b></button>
       <button class="mbtn" data-action="restart"><b>Ещё раз</b></button>

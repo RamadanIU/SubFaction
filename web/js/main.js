@@ -21,7 +21,7 @@ function lockGestures() {
   document.addEventListener('touchmove', (e) => {
     if (e.touches.length > 1) { e.preventDefault(); return; }
     // разрешаем прокрутку только внутри явно прокручиваемых контейнеров
-    if (!e.target.closest('.scr-body, .map-list, .ugrid, .sel-multi, .cmd-row, .qrow, .end-stats, #rail, .ov-card, input[type=range]')) e.preventDefault();
+    if (!e.target.closest('.scr-body, .map-list, .ugrid, .sel-multi, .cmd-row, .qrow, .end-stats, .rp-body, .rp-tabs, .rp-table, #rail, #spec-bar, .ov-card, input[type=range]')) e.preventDefault();
   }, np);
   document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, np);
   document.addEventListener('selectstart', (e) => { if (!e.target.closest?.('input, textarea')) e.preventDefault(); });

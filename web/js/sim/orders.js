@@ -20,6 +20,7 @@ export function handleCommand(game, pid, cmd) {
     case 'patrol': return cmdPatrol(game, pid, cmd);
     case 'guard': return cmdGuard(game, pid, cmd);
     case 'build': return cmdBuild(game, pid, cmd);
+    case 'unplan': return cmdUnplan(game, pid, cmd);
     case 'assist': return cmdAssist(game, pid, cmd);
     case 'produce': return cmdProduce(game, pid, cmd);
     case 'repeat': { const f = game.get(cmd.id); if (!f || f.owner !== pid || !f.def.builds) return false; f.repeat = !!cmd.on; return true; }
@@ -112,6 +113,24 @@ function cmdGuard(game, pid, cmd) {
     if (e === t) continue;
     giveOrder(e, { type: 'guard', target: t.id }, cmd.queue);
     any = true;
+  }
+  return any;
+}
+
+// Убрать из очереди строителей ещё не начатую постройку {unit, x, y} (план строительства, «↶» в интерфейсе).
+function cmdUnplan(game, pid, cmd) {
+  let any = false;
+  for (const e of ownUnits(game, pid, cmd.ids)) {
+    for (let i = e.orders.length - 1; i >= 0; i--) {
+      const o = e.orders[i];
+      if (o.type !== 'build' || o.unit !== cmd.unit) continue;
+      if (Math.abs(o.x - cmd.x) > 2 || Math.abs(o.y - cmd.y) > 2) continue;
+      if (o.siteId && game.get(o.siteId)) continue; // каркас уже стоит — это уже не план
+      e.orders.splice(i, 1);
+      if (i === 0) { e.mv = null; e.workTarget = null; e.stalled = false; }
+      any = true;
+      break;
+    }
   }
   return any;
 }

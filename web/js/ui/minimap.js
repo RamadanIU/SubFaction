@@ -99,12 +99,13 @@ export class Minimap {
   updateFog() {
     const game = this.game, map = game.map;
     if (game.cfg?.fog === false) return false;
-    const team = this.s.ctrl.team;
+    const team = this.s.viewTeam;
+    if (team == null) return false; // наблюдатель: без тумана
     // быстрый путь: сырая сетка тумана
     const grid = game.fog?.grid?.(team);
     if (grid && grid.vis && grid.exp) {
-      if (game.fog.version === this.fogVer && this.fogC.width === grid.w) return true;
-      this.fogVer = game.fog.version;
+      if (game.fog.version === this.fogVer && team === this.fogTeam && this.fogC.width === grid.w) return true;
+      this.fogVer = game.fog.version; this.fogTeam = team;
       const fc = this.fogC;
       if (fc.width !== grid.w || fc.height !== grid.h) { fc.width = grid.w; fc.height = grid.h; }
       const g = fc.getContext('2d');
@@ -147,13 +148,13 @@ export class Minimap {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.imageSmoothingEnabled = true;
     g.drawImage(this.base, 0, 0, W, H);
-    let fog = game.cfg?.fog !== false;
+    let fog = game.cfg?.fog !== false && this.s.viewTeam != null;
     if (fog && now - this.fogT > 400) { this.fogT = now; fog = this.updateFog(); }
     const kx = W / map.width, ky = H / map.height;
     // месторождения
     g.fillStyle = '#5eead4';
     for (const p of map.pools || []) { if (!p.extractor) g.fillRect(p.x * kx - 1, p.y * ky - 1, 2, 2); }
-    const team = this.s.ctrl.team, pid = this.s.ctrl.pid;
+    const team = this.s.viewTeam, pid = this.s.ctrl.pid;
     const sel = this.s.ctrl.selection;
     const rend = this.s.renderer;
     for (const e of game.list) {

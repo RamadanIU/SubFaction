@@ -1,7 +1,7 @@
 // Service Worker Steel Front: офлайн-кэш.
 // Стратегия: HTML (навигация) — сначала сеть, при ошибке — кэш; остальное — кэш с фоновым обновлением
 // (stale-while-revalidate). Новые модули, добавленные другими частями игры, кэшируются при первой загрузке.
-const VERSION = 'sf-v1';
+const VERSION = 'sf-v2';
 const CACHE = 'steelfront-' + VERSION;
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest',
@@ -17,6 +17,7 @@ const PRECACHE = [
   'js/render/renderer.js', 'js/render/camera.js', 'js/render/sprites.js', 'js/render/effects.js',
   'js/ui/settings.js', 'js/ui/menu.js', 'js/ui/menuBg.js', 'js/ui/session.js', 'js/ui/controller.js', 'js/ui/input.js',
   'js/ui/hud.js', 'js/ui/minimap.js', 'js/ui/unitInfo.js', 'js/ui/icons.js',
+  'js/ui/stats.js', 'js/ui/charts.js', 'js/ui/report.js',
   'js/audio/audio.js', 'js/audio/music.js',
 ];
 

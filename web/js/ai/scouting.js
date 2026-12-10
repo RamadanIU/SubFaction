@@ -43,6 +43,8 @@ export class Scouting {
       }
       if (s) { this.scoutId = s.id; s.ai.sq = 'scout'; this.pendingType = null; this.route = null; }
     }
+    if (!s && this.pendingType && g.time - this.lastScoutT > 70) this.pendingType = null; // заказ не состоялся
+    if (!s && !this.pendingType) this.tryDrone();
     if (!s) return;
     if (s.orders.length) {
       // разведчик под огнём — сразу к следующей точке
@@ -50,6 +52,19 @@ export class Scouting {
       return;
     }
     this.next(s, false);
+  }
+
+  /** Дрон-разведчик из командного центра: дешёвый широкий обзор, пока нет заводов или прежний разведчик погиб. */
+  tryDrone() {
+    const ai = this.ai, t = ai.game.time;
+    const hq = ai.own.hq;
+    if (!hq || (hq.built ?? 1) < 1 || hq.queue.length || !hq.def.builds?.includes('recon_drone')) return;
+    if (t - this.lastScoutT < 40 || ai.credits < 260) return;
+    const first = this.lastScoutT < 0;
+    if (first ? t < 20 : (!ai.p.scoutAgain || ai.p.sloppy || t - this.lostT < ai.p.scoutAgain)) return;
+    this.lastScoutT = t;
+    this.pendingType = 'recon_drone';
+    ai.issue({ type: 'produce', id: hq.id, unit: 'recon_drone' });
   }
 
   next(s, flee) {

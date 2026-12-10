@@ -575,6 +575,27 @@ U.apc = {
 };
 // авиация
 U.air_scout = { size: 18, air: 'plane', hull(c, P) { planeBody(c, P, { L: 24, span: 30, fw: 2.4, nozzles: [0] }); line(c, 4, 0, 10, 0, 'rgba(0,0,0,0.25)', 0.4); } };
+U.recon_drone = {
+  size: 14, air: 'heli', rotor: [{ x: 6.5, y: -6.5, r: 4.6 }, { x: 6.5, y: 6.5, r: 4.6 }, { x: -6.5, y: -6.5, r: 4.6 }, { x: -6.5, y: 6.5, r: 4.6 }],
+  hull(c, P) {
+    // рама-«икс» с моторами
+    for (const [x, y] of [[6.5, -6.5], [6.5, 6.5], [-6.5, -6.5], [-6.5, 6.5]]) {
+      line(c, 0, 0, x, y, '#2b2e30', 1.8);
+      line(c, 0, 0, x, y, 'rgba(255,255,255,0.12)', 0.5);
+      circle(c, x, y, 1.7, '#3a3d3f', '#151617', 0.4);
+    }
+    // корпус
+    rr(c, -4.2, -3, 8.4, 6, 2.4); c.fillStyle = bevel(c, -3, 3, P.base, 1.2); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 0.4; c.stroke();
+    // батарея и антенна
+    rr(c, -3.6, -1.3, 3.2, 2.6, 0.6); c.fillStyle = shade(P.base, -0.25); c.fill();
+    line(c, -3.8, 0, -6.8, 0, '#1b1c1d', 0.4);
+    // подвес камеры (смотрит вперёд)
+    circle(c, 3.2, 0, 1.9, '#1d2023', '#0b0c0d', 0.4);
+    circle(c, 3.7, 0, 0.9, '#4fc3f7', 'rgba(0,0,0,0.6)', 0.2);
+    c.fillStyle = P.team; c.fillRect(-0.6, -2.6, 1.6, 1.2); c.fillRect(-0.6, 1.4, 1.6, 1.2);
+  },
+};
 U.interceptor = { size: 18, air: 'plane', hull(c, P) { planeBody(c, P, { L: 26, span: 20, fw: 2.8, delta: true, nozzles: [-1.2, 1.2] }); } };
 U.bomber = { size: 32, air: 'plane', hull(c, P) { planeBody(c, P, { L: 38, span: 52, fw: 4, engines: [8, 16], nozzles: [0] }); c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(-6, -2, 10, 4); } };
 U.gunship = {
@@ -1407,7 +1428,8 @@ function drawUnit(ctx, e, game, ci, t) {
 
 function drawRotor(ctx, e, r, t) {
   const ca = Math.cos(e.angle), sa = Math.sin(e.angle);
-  const x = e.x + r.x * ca, y = e.y + r.x * sa;
+  const ry = r.y || 0;
+  const x = e.x + r.x * ca - ry * sa, y = e.y + r.x * sa + ry * ca;
   const R = r.r * (0.86 + 0.14 * (e.alt ?? 1));
   ctx.save();
   ctx.translate(x, y);
@@ -1611,7 +1633,7 @@ export function getIcon(type, colorIndex = 0, size = 64) {
     } else {
       const sp = unitSpec(type);
       const hull = hullSprite(type, colorIndex, 0);
-      const ext = Math.max(sp.size, ...(sp.rotor || []).map((r) => r.r + Math.abs(r.x)));
+      const ext = Math.max(sp.size, ...(sp.rotor || []).map((r) => r.r + Math.max(Math.abs(r.x), Math.abs(r.y || 0))));
       const k = (size * 0.9) / (ext * 2);
       c.save();
       c.translate(size / 2, size / 2);
@@ -1627,9 +1649,10 @@ export function getIcon(type, colorIndex = 0, size = 64) {
         c.drawImage(ts.cv, -ts.half * k, -ts.half * k, ts.half * 2 * k, ts.half * 2 * k); c.restore();
       }
       if (sp.rotor) for (const r of sp.rotor) {
-        c.fillStyle = 'rgba(20,20,20,0.18)'; c.beginPath(); c.arc(r.x * k, 0, r.r * k, 0, TAU); c.fill();
+        const ry = (r.y || 0) * k;
+        c.fillStyle = 'rgba(20,20,20,0.18)'; c.beginPath(); c.arc(r.x * k, ry, r.r * k, 0, TAU); c.fill();
         c.strokeStyle = 'rgba(20,20,20,0.5)'; c.lineWidth = 1;
-        for (let q = 0; q < 4; q++) { const a = 0.4 + q * TAU / 4; c.beginPath(); c.moveTo(r.x * k, 0); c.lineTo(r.x * k + Math.cos(a) * r.r * k, Math.sin(a) * r.r * k); c.stroke(); }
+        for (let q = 0; q < 4; q++) { const a = 0.4 + q * TAU / 4; c.beginPath(); c.moveTo(r.x * k, ry); c.lineTo(r.x * k + Math.cos(a) * r.r * k, ry + Math.sin(a) * r.r * k); c.stroke(); }
       }
       c.restore();
     }
