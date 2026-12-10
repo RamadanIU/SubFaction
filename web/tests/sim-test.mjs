@@ -394,6 +394,87 @@ test('снаряды: виды и удаление', () => {
 });
 
 // ---------------------------------------------------------------------------
+test('патруль: маршрут из нескольких точек по кругу', () => {
+  const g = new Game({ mapId: 'four_corners', seed: 11, players: [{ name: 'A' }, { name: 'B' }], fog: false });
+  const hq = g.list.find((e) => e.owner === 0 && e.def.isHQ);
+  const t = g.spawn('light_tank', 0, hq.x + 80, hq.y + 80), t2 = g.spawn('light_tank', 0, hq.x + 100, hq.y + 80);
+  ok(g.issue(0, { type: 'patrol', ids: [t.id, t2.id], points: [{ x: hq.x + 300, y: hq.y + 80 }, { x: hq.x + 300, y: hq.y + 300 }, { x: hq.x + 80, y: hq.y + 300 }] }), 'приказ принят');
+  const o = t.orders[0];
+  ok(o?.type === 'patrol' && o.pts.length === 4, `маршрут: старт + 3 точки (${o?.pts?.length})`);
+  const seen = new Set();
+  run(g, 60, () => { seen.add(t.orders[0]?.i); return false; });
+  ok([0, 1, 2, 3].every((i) => seen.has(i)), `обходит все точки по кругу (${[...seen]})`);
+  // старая форма: одна точка — туда-обратно
+  const t3 = g.spawn('light_tank', 0, hq.x + 60, hq.y - 80);
+  g.issue(0, { type: 'patrol', ids: [t3.id], x: hq.x + 300, y: hq.y - 80 });
+  ok(t3.orders[0]?.pts?.length === 2, 'одна точка — патруль туда-обратно');
+});
+
+test('улучшения до T3: экстракторы и турели, дорого', () => {
+  const chains = [['extractor', 'extractor_t2', 'extractor_t3'], ['turret_gun', 'turret_gun_t2', 'turret_gun_t3'], ['turret_aa', 'turret_aa_t2', 'turret_aa_t3'], ['turret_naval', 'turret_naval_t2', 'turret_naval_t3']];
+  for (const ch of chains) {
+    for (let i = 0; i < ch.length - 1; i++) {
+      const d = UNITS[ch[i]];
+      ok(d && d.upgradeTo === ch[i + 1] && UNITS[ch[i + 1]], `${ch[i]} → ${ch[i + 1]}`);
+    }
+    const t3 = UNITS[ch[2]], t2 = UNITS[ch[1]];
+    ok(t3.tier === 3 && t2.upgradeCost >= 1500, `${ch[2]}: T3, улучшение дорогое (${t2.upgradeCost})`);
+  }
+  ok(UNITS.turret_artillery.upgradeTo === 'turret_artillery_t3', 'артиллерийская турель → T3');
+  const g = emptyGame('four_corners', { startCredits: 50000 });
+  const sp = findBuildSpot(g, 0, 'turret_gun_t2', 600, 600, 2000);
+  const tur = g.spawn('turret_gun_t2', 0, sp.x, sp.y, { built: 1 });
+  g.spawn('land_factory_t2', 0, ...Object.values(findBuildSpot(g, 0, 'land_factory_t2', 900, 600, 2000)), { built: 1 }); // T3 требует завод T2
+  g.step();
+  const c0 = g.players[0].credits;
+  ok(g.issue(0, { type: 'upgrade', id: tur.id }), 'приказ улучшения принят');
+  run(g, UNITS.turret_gun_t2.upgradeTime + 5, () => tur.dead || tur.type === 'turret_gun_t3' || g.list.some((e) => e.type === 'turret_gun_t3'));
+  ok(g.list.some((e) => e.owner === 0 && e.type === 'turret_gun_t3' && !e.dead), 'турель стала T3');
+  ok(c0 - g.players[0].credits >= UNITS.turret_gun_t2.upgradeCost - 1, 'стоимость списана');
+});
+
+function nukeSetup(withAnti) {
+  const g = new Game({ mapId: 'four_corners', seed: 11, players: [{ name: 'A' }, { name: 'B' }], fog: false, startCredits: 100000 });
+  const hqA = g.list.find((e) => e.owner === 0 && e.def.isHQ), hqB = g.list.find((e) => e.owner === 1 && e.def.isHQ);
+  g.spawn('exp_factory', 0, ...Object.values(findBuildSpot(g, 0, 'exp_factory', hqA.x, hqA.y, 900)), { built: 1 });
+  const sp = findBuildSpot(g, 0, 'nuke_silo', hqA.x, hqA.y, 900);
+  const silo = g.spawn('nuke_silo', 0, sp.x, sp.y, { built: 1 });
+  let anti = null;
+  if (withAnti) { const a = findBuildSpot(g, 1, 'antinuke', hqB.x, hqB.y, 900); anti = g.spawn('antinuke', 1, a.x, a.y, { built: 1 }); }
+  g.step();
+  return { g, hqA, hqB, silo, anti };
+}
+
+test('ядерная шахта: 2 ракеты, удар через всю карту уничтожает всё', () => {
+  ok(UNITS.antinuke.cost * 4 === UNITS.nuke_silo.cost, 'ПРО в 4 раза дешевле шахты');
+  ok(UNITS.nuke_silo.ammoCap === 2 && UNITS.antinuke.ammoCap === 10, 'ёмкость: 2 ракеты / 10 перехватчиков');
+  const { g, hqB, silo } = nukeSetup(false);
+  g.issue(0, { type: 'produce', id: silo.id, unit: 'nuke_missile', count: 5 });
+  ok(silo.queue.length === 2, `в очередь не больше 2 ракет (${silo.queue.length})`);
+  run(g, 400, () => silo.ammo >= 2);
+  ok(silo.ammo === 2, 'шахта заряжена двумя ракетами');
+  ok(!g.issue(0, { type: 'produce', id: silo.id, unit: 'nuke_missile' }) || silo.queue.length === 0, 'полная шахта не принимает ракеты');
+  const tank = g.spawn('exp_tank', 1, hqB.x + 150, hqB.y);
+  ok(g.issue(0, { type: 'launch', id: silo.id, x: hqB.x, y: hqB.y }), 'пуск принят');
+  ok(silo.ammo === 1, 'ракета израсходована');
+  let det = false; g.on('nukeDetonated', () => { det = true; });
+  run(g, 40, () => det && hqB.dead);
+  ok(det, 'взрыв');
+  ok(hqB.dead && tank.dead, 'ЦК и экспериментальный танк уничтожены');
+});
+
+test('ПРО: автоматический перехват ядерной ракеты на подлёте', () => {
+  const { g, hqB, silo, anti } = nukeSetup(true);
+  silo.ammo = 2; anti.ammo = 10;
+  ok(g.issue(0, { type: 'launch', id: silo.id, x: hqB.x, y: hqB.y }), 'пуск');
+  const ev = [];
+  g.on('nukeIntercepted', () => ev.push('int')); g.on('nukeDetonated', () => ev.push('det'));
+  run(g, 40);
+  ok(ev.includes('int') && !ev.includes('det'), `ракета перехвачена (${ev})`);
+  ok(anti.ammo === 9, `израсходован 1 перехватчик (${anti.ammo})`);
+  ok(!hqB.dead, 'ЦК цел');
+});
+
 test('производительность: 500 юнитов', () => {
   const g = emptyGame('four_corners');
   const m = g.map;

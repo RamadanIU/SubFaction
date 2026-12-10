@@ -11,10 +11,14 @@
 //   weapon.ballistic           — ракета летит по баллистике в точку (РСЗО)
 //   weapon.bonus {building}    — множитель урона по зданиям
 //   weapon.barrel              — длина ствола (px) для точки вылета снаряда
+//   isAmmo                     — «боеприпас»: производится в шахте, не появляется на поле (увеличивает e.ammo)
+//   ammoCap                    — вместимость шахты (ракет)
+//   launcher: 'nuke'|'antinuke'— стратегическая шахта (см. sim/strategic.js)
+//   interceptRange             — радиус прикрытия ПРО (px)
 // Поля с префиксом _ вычисляются автоматически в конце файла.
 
 const ALL_BUILDINGS = ['hq', 'extractor', 'land_factory', 'air_factory', 'shipyard', 'exp_factory',
-  'turret_gun', 'turret_aa', 'turret_artillery', 'turret_naval', 'fabricator', 'repair_bay', 'radar'];
+  'turret_gun', 'turret_aa', 'turret_artillery', 'turret_naval', 'fabricator', 'repair_bay', 'radar', 'antinuke', 'nuke_silo'];
 const ANY_T2 = ['land_factory_t2', 'air_factory_t2', 'shipyard_t2'];
 const LAND_T1 = ['builder', 'scout_buggy', 'light_tank', 'artillery', 'aa_vehicle', 'hover_tank'];
 const LAND_T2 = ['heavy_tank', 'mlrs', 'heavy_hover', 'combat_engineer', 'apc'];
@@ -47,7 +51,14 @@ export const UNITS = {
     name: 'Экстрактор II', desc: 'Глубинная добыча: +12 кр./с, прочнее',
     category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'ground',
     radius: 19, footprint: [2, 2], placement: 'pool',
-    hp: 1600, armor: 4, cost: 1300, buildTime: 45, sight: 200, income: 12, weapons: [],
+    hp: 1600, armor: 4, cost: 1300, buildTime: 45, sight: 200, income: 12,
+    upgradeTo: 'extractor_t3', upgradeCost: 2600, upgradeTime: 60, weapons: [],
+  },
+  extractor_t3: {
+    name: 'Экстрактор III', desc: 'Сверхглубокая добыча: +22 кр./с, укреплённый корпус',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 19, footprint: [2, 2], placement: 'pool', requires: ANY_T2,
+    hp: 2600, armor: 7, cost: 3900, buildTime: 105, sight: 220, income: 22, weapons: [],
   },
   land_factory: {
     name: 'Танковый завод', desc: 'Выпускает строителей и наземную технику I уровня',
@@ -111,30 +122,84 @@ export const UNITS = {
     category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'ground',
     radius: 18, footprint: [2, 2], placement: 'land',
     hp: 2600, armor: 8, cost: 800, buildTime: 30, sight: 320, turretRate: 2.2,
+    upgradeTo: 'turret_gun_t3', upgradeCost: 1600, upgradeTime: 40,
     weapons: [{ name: 'Спаренная пушка 120 мм', range: 270, damage: 46, reload: 1.0, projectile: 'shell', projSpeed: 650, targets: GS, turret: true, barrel: 18 }],
+  },
+  turret_gun_t3: {
+    name: 'Крепостная турель', desc: 'Бронированный каземат со спаренным 152-мм орудием: бьёт далеко и с осколками',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 18, footprint: [2, 2], placement: 'land', requires: ANY_T2,
+    hp: 4400, armor: 12, cost: 2400, buildTime: 70, sight: 360, turretRate: 2,
+    weapons: [{ name: 'Спаренное орудие 152 мм', range: 320, damage: 78, reload: 1.05, projectile: 'shell', projSpeed: 700, splash: 16, targets: GS, turret: true, barrel: 20 }],
   },
   turret_aa: {
     name: 'Зенитная турель', desc: 'Скорострельная зенитка, бьёт только по авиации',
     category: 'building', tier: 1, isBuilding: true, move: 'none', layer: 'ground',
     radius: 18, footprint: [2, 2], placement: 'land',
     hp: 1100, armor: 3, cost: 400, buildTime: 16, sight: 360, turretRate: 4,
+    upgradeTo: 'turret_aa_t2', upgradeCost: 650, upgradeTime: 22,
     weapons: [{ name: 'Зенитный автомат', range: 340, damage: 20, reload: 0.45, projectile: 'flak', projSpeed: 700, splash: 18, targets: AIRT, turret: true, barrel: 14 }],
+  },
+  turret_aa_t2: {
+    name: 'Зенитный комплекс', desc: 'Спаренные автоматы и радар наведения: дальше и плотнее огонь',
+    category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 18, footprint: [2, 2], placement: 'land',
+    hp: 1900, armor: 5, cost: 1050, buildTime: 30, sight: 420, turretRate: 4.5,
+    upgradeTo: 'turret_aa_t3', upgradeCost: 1700, upgradeTime: 42,
+    weapons: [{ name: 'Спаренный зенитный автомат', range: 400, damage: 30, reload: 0.4, projectile: 'flak', projSpeed: 760, splash: 20, targets: AIRT, turret: true, barrel: 15 }],
+  },
+  turret_aa_t3: {
+    name: 'Зенитный ракетный комплекс', desc: 'Пусковая установка ЗУР большой дальности: сбивает даже тяжёлую авиацию',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 18, footprint: [2, 2], placement: 'land', requires: ANY_T2,
+    hp: 3000, armor: 8, cost: 2750, buildTime: 70, sight: 520, turretRate: 4,
+    weapons: [{ name: 'ЗУР большой дальности', range: 520, damage: 62, reload: 0.6, projectile: 'missile', projSpeed: 620, splash: 22, targets: AIRT, turret: true, barrel: 6 }],
   },
   turret_artillery: {
     name: 'Дальнобойная батарея', desc: 'Стационарная гаубица: разрушает базы издалека',
     category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'ground',
     radius: 28, footprint: [3, 3], placement: 'land', requires: ANY_T2,
     hp: 2000, armor: 5, cost: 1400, buildTime: 40, sight: 300, turretRate: 0.8,
+    upgradeTo: 'turret_artillery_t3', upgradeCost: 2400, upgradeTime: 55,
     weapons: [{ name: 'Гаубица 203 мм', range: 820, minRange: 180, damage: 140, reload: 6, projectile: 'artillery', projSpeed: 300, splash: 50, targets: GS, turret: true, barrel: 26, spread: 30, bonus: { building: 1.4 } }],
+  },
+  turret_artillery_t3: {
+    name: 'Сверхдальняя батарея', desc: 'Орудие 240 мм на усиленном лафете: накрывает базы через полкарты',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 28, footprint: [3, 3], placement: 'land', requires: ANY_T2,
+    hp: 3400, armor: 8, cost: 3800, buildTime: 95, sight: 340, turretRate: 0.8,
+    weapons: [{ name: 'Гаубица 240 мм', range: 1050, minRange: 200, damage: 210, reload: 6.5, projectile: 'artillery', projSpeed: 330, splash: 62, targets: GS, turret: true, barrel: 30, spread: 34, bonus: { building: 1.4 } }],
   },
   turret_naval: {
     name: 'Береговая батарея', desc: 'Плавучая оборона: пушка и торпеды против флота',
     category: 'building', tier: 1, isBuilding: true, move: 'none', layer: 'sea',
     radius: 18, footprint: [2, 2], placement: 'water',
     hp: 1800, armor: 5, cost: 600, buildTime: 22, sight: 320, detect: 250, turretRate: 2,
+    upgradeTo: 'turret_naval_t2', upgradeCost: 900, upgradeTime: 28,
     weapons: [
       { name: 'Морское орудие', range: 300, damage: 34, reload: 1.4, projectile: 'shell', projSpeed: 620, targets: GS, turret: true, barrel: 16 },
       { name: 'Торпедный аппарат', range: 260, damage: 80, reload: 4, projectile: 'torpedo', projSpeed: 150, targets: ['sea', 'sub'] },
+    ],
+  },
+  turret_naval_t2: {
+    name: 'Морской форт', desc: 'Двухорудийная плавучая батарея с торпедами и гидролокатором',
+    category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'sea',
+    radius: 18, footprint: [2, 2], placement: 'water',
+    hp: 3000, armor: 7, cost: 1500, buildTime: 40, sight: 360, detect: 300, turretRate: 2,
+    upgradeTo: 'turret_naval_t3', upgradeCost: 2000, upgradeTime: 50,
+    weapons: [
+      { name: 'Спаренное морское орудие', range: 340, damage: 50, reload: 1.3, projectile: 'shell', projSpeed: 660, targets: GS, turret: true, barrel: 17 },
+      { name: 'Торпедный аппарат', range: 300, damage: 110, reload: 3.6, projectile: 'torpedo', projSpeed: 160, targets: ['sea', 'sub'] },
+    ],
+  },
+  turret_naval_t3: {
+    name: 'Морская цитадель', desc: 'Плавучая крепость: главный калибр, торпеды и мощный сонар',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'sea',
+    radius: 18, footprint: [2, 2], placement: 'water', requires: ANY_T2,
+    hp: 4800, armor: 11, cost: 3500, buildTime: 90, sight: 400, detect: 360, turretRate: 1.8,
+    weapons: [
+      { name: 'Главный калибр 180 мм', range: 400, damage: 82, reload: 1.4, projectile: 'shell', projSpeed: 700, splash: 14, targets: GS, turret: true, barrel: 19 },
+      { name: 'Тяжёлые торпеды', range: 340, damage: 160, reload: 3.4, projectile: 'torpedo', projSpeed: 170, targets: ['sea', 'sub'] },
     ],
   },
   fabricator: {
@@ -154,6 +219,20 @@ export const UNITS = {
     category: 'building', tier: 1, isBuilding: true, move: 'none', layer: 'ground',
     radius: 18, footprint: [2, 2], placement: 'land',
     hp: 700, armor: 1, cost: 450, buildTime: 18, sight: 900, detect: 420, weapons: [],
+  },
+  nuke_silo: {
+    name: 'Ядерная шахта', desc: 'Стратегическое оружие: до 2 ракет в шахте, удар в любую точку карты уничтожает всё в большом радиусе',
+    category: 'building', tier: 3, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 38, footprint: [4, 4], placement: 'land', requires: ['exp_factory'],
+    hp: 5500, armor: 9, cost: 12000, buildTime: 180, sight: 260,
+    builds: ['nuke_missile'], ammoCap: 2, launcher: 'nuke', weapons: [],
+  },
+  antinuke: {
+    name: 'Шахта ПРО', desc: 'Противоракетная оборона: до 10 перехватчиков, автоматически сбивает вражеские ядерные ракеты на подлёте',
+    category: 'building', tier: 2, isBuilding: true, move: 'none', layer: 'ground',
+    radius: 28, footprint: [3, 3], placement: 'land', requires: ANY_T2,
+    hp: 3200, armor: 7, cost: 3000, buildTime: 75, sight: 380,
+    builds: ['antinuke_missile'], ammoCap: 10, launcher: 'antinuke', interceptRange: 1400, weapons: [],
   },
 
   // ===================== НАЗЕМНЫЕ =====================
@@ -323,6 +402,18 @@ export const UNITS = {
       { name: 'Главный калибр (кормовая башня)', range: 620, minRange: 100, damage: 110, reload: 4.5, projectile: 'artillery', projSpeed: 330, splash: 40, spread: 25, targets: GS, turret: true, barrel: 22, offset: [-20, 0] },
       { name: 'Зенитные автоматы', range: 260, damage: 14, reload: 0.4, projectile: 'flak', projSpeed: 700, splash: 12, targets: AIRT, turret: true, barrel: 6, offset: [0, 0] },
     ],
+  },
+
+  // ===================== СТРАТЕГИЧЕСКИЕ РАКЕТЫ (боеприпасы шахт) =====================
+  nuke_missile: {
+    name: 'Ядерная ракета', desc: 'Межконтинентальная ракета: летит в любую точку карты, колоссальный урон по площади',
+    category: 'ammo', tier: 3, isAmmo: true, move: 'none', layer: 'ground', radius: 8,
+    hp: 1, cost: 6000, buildTime: 150, sight: 1, weapons: [],
+  },
+  antinuke_missile: {
+    name: 'Ракета-перехватчик', desc: 'Сбивает вражескую ядерную ракету в полёте; пуск автоматический',
+    category: 'ammo', tier: 2, isAmmo: true, move: 'none', layer: 'ground', radius: 6,
+    hp: 1, cost: 1500, buildTime: 38, sight: 1, weapons: [],
   },
 
   // ===================== ЭКСПЕРИМЕНТАЛЬНЫЕ =====================

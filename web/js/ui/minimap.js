@@ -1,7 +1,8 @@
-// Миникарта: местность, туман, точки сущностей цветами команд, рамка камеры.
+// Миникарта: местность, туман, тематические значки юнитов и зданий цветами команд, рамка камеры.
 // Тап/клик/ведение — камера; долгое нажатие или ПКМ — приказ движения выделенным.
 import { TILE } from '../core/constants.js';
 import { vibrate } from './settings.js';
+import { getMapIcon, iconSizeFor } from './mapIcons.js';
 
 const TERRAIN_COLORS = [[24, 58, 98], [48, 104, 150], [196, 176, 122], [70, 108, 56], [112, 88, 60], [92, 92, 96]];
 
@@ -69,7 +70,10 @@ export class Minimap {
       const p = pos(e);
       const w = this.toWorld(p.x, p.y);
       const ctrl = this.s.ctrl;
-      if (e.pointerType === 'mouse' && e.button === 2) { ctrl.contextOrder(w.x, w.y, null, e.shiftKey); return; }
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        if (ctrl.mode === 'patrol' && ctrl.patrolPts.length) { ctrl.finishPatrol(); return; }
+        ctrl.contextOrder(w.x, w.y, null, e.shiftKey); return;
+      }
       if (ctrl.mode) { ctrl.applyMode(w.x, w.y, null, e.shiftKey); return; }
       this.g = { id: e.pointerId, sx: p.x, sy: p.y, moved: false, touch: e.pointerType !== 'mouse' };
       this.s.camera.stopMotion();
@@ -157,19 +161,34 @@ export class Minimap {
     const team = this.s.viewTeam, pid = this.s.ctrl.pid;
     const sel = this.s.ctrl.selection;
     const rend = this.s.renderer;
+    // тематические значки: размер от размера мини-карты
+    const base = Math.max(5, Math.min(9, Math.round(Math.max(W, H) / 26)));
+    const dpr = this.dpr;
+    const blds = [], units = [];
     for (const e of game.list) {
       if (e.dead || e.carriedBy != null) continue;
       if (e.team !== team && !rend.isEntityVisible(e)) continue;
-      const col = game.players[e.owner]?.color?.main || '#aaa';
-      const x = e.x * kx, y = e.y * ky;
-      if (e.def?.isBuilding) {
-        const s = Math.max(3, (e.def.footprint?.[0] || 2) * TILE * kx);
-        g.fillStyle = '#000'; g.fillRect(x - s / 2 - 0.5, y - s / 2 - 0.5, s + 1, s + 1);
-        g.fillStyle = col; g.fillRect(x - s / 2, y - s / 2, s, s);
-      } else {
-        g.fillStyle = sel.has(e.id) && e.owner === pid ? '#ffffff' : col;
-        g.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
+      (e.def?.isBuilding ? blds : units).push(e);
+    }
+    // сначала здания (под юнитами), потом наземные/морские, сверху авиация
+    units.sort((a, b) => (a.def?.layer === 'air') - (b.def?.layer === 'air'));
+    for (const list of [blds, units]) {
+      for (const e of list) {
+        const col = game.players[e.owner]?.color?.main || '#aaaaaa';
+        const sz = iconSizeFor(e.def, base) * ((e.built ?? 1) < 1 ? 0.8 : 1);
+        const ic = getMapIcon(e.type, col, sz, dpr, { sel: sel.has(e.id) && e.owner === pid });
+        if ((e.built ?? 1) < 1) g.globalAlpha = 0.55;
+        g.drawImage(ic, e.x * kx - sz / 2, e.y * ky - sz / 2, sz, sz);
+        g.globalAlpha = 1;
       }
+    }
+    // ядерные ракеты в полёте: точка и круг цели
+    for (const p of game.projectiles) {
+      if (p.dead || p.kind !== 'nuke') continue;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 120);
+      g.strokeStyle = `rgba(255,70,50,${0.6 + 0.4 * pulse})`; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(p.tx * kx, p.ty * ky, Math.max(4, 340 * kx), 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(p.x * kx, p.y * ky, 2.2, 0, Math.PI * 2); g.fill();
     }
     if (fog && this.fogC.width) {
       g.imageSmoothingEnabled = true;

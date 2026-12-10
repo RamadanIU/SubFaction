@@ -7,6 +7,7 @@ import { canAttack, rangeAgainst, rangeTo, validTarget, scanTargets } from './co
 import { cmdProduce } from './production.js';
 import { cmdBuild, cmdSell, cmdUpgrade, orderBuild, orderAssist } from './construction.js';
 import { cmdLoad, cmdUnload, orderBoard, orderUnload } from './transport.js';
+import { cmdLaunch } from './strategic.js';
 
 const LEASH = 200;          // как далеко юнит без приказа преследует цель от своей позиции
 
@@ -29,6 +30,7 @@ export function handleCommand(game, pid, cmd) {
     case 'load': return cmdLoad(game, pid, cmd);
     case 'unload': return cmdUnload(game, pid, cmd);
     case 'sell': return cmdSell(game, pid, cmd);
+    case 'launch': return cmdLaunch(game, pid, cmd);
     default: return false;
   }
 }
@@ -97,11 +99,27 @@ function cmdStop(game, pid, cmd) {
   return any;
 }
 
+// Патруль по маршруту: cmd.points = [{x,y}, ...] (или одна точка x,y). Юнит обходит по кругу:
+// своя позиция (или конец предыдущего приказа в очереди) → точки маршрута → снова к началу. Строй сохраняется.
 function cmdPatrol(game, pid, cmd) {
   const units = ownUnits(game, pid, cmd.ids);
   if (!units.length) return false;
-  const slots = formation(game, units, cmd.x, cmd.y);
-  units.forEach((e, i) => giveOrder(e, { type: 'patrol', x: slots[i].x, y: slots[i].y, ax: e.x, ay: e.y, leg: 0 }, cmd.queue));
+  let pts = Array.isArray(cmd.points) ? cmd.points.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, 32) : [];
+  if (!pts.length && Number.isFinite(cmd.x) && Number.isFinite(cmd.y)) pts = [{ x: cmd.x, y: cmd.y }];
+  if (!pts.length) return false;
+  const first = pts[0];
+  const slots = formation(game, units, first.x, first.y);
+  units.forEach((e, i) => {
+    const ox = slots[i].x - first.x, oy = slots[i].y - first.y;
+    let sx = e.x, sy = e.y;
+    if (cmd.queue && e.orders.length) {
+      const last = e.orders[e.orders.length - 1];
+      if (Number.isFinite(last.x) && Number.isFinite(last.y)) { sx = last.x; sy = last.y; }
+    }
+    const route = [{ x: sx, y: sy }];
+    for (let k = 0; k < pts.length; k++) route.push(k === 0 ? { x: slots[i].x, y: slots[i].y } : snapSlot(game, e, pts[k].x + ox, pts[k].y + oy));
+    giveOrder(e, { type: 'patrol', x: route[1].x, y: route[1].y, pts: route, i: 1 }, cmd.queue);
+  });
   return true;
 }
 
@@ -316,8 +334,16 @@ function orderAttack(game, e, o, dt) {
 
 function orderPatrol(game, e, o, dt) {
   o.fight = true;
-  const tx = o.leg ? o.ax : o.x, ty = o.leg ? o.ay : o.y;
-  if (moveLeg(game, e, o, tx, ty, 12)) { o.leg ^= 1; o.mvObj = null; }
+  if (!o.pts) o.pts = [{ x: o.ax ?? e.x, y: o.ay ?? e.y }, { x: o.x, y: o.y }]; // старый формат (одна точка)
+  const n = o.pts.length;
+  if (n < 2) return true;
+  if (!(o.i >= 0 && o.i < n)) o.i = 1;
+  const p = o.pts[o.i];
+  if (moveLeg(game, e, o, p.x, p.y, 12)) {
+    // точка недостижима (mv.failed) — всё равно идём к следующей, но не зацикливаемся в один тик
+    o.i = (o.i + 1) % n; o.mvObj = null;
+    o.x = o.pts[o.i].x; o.y = o.pts[o.i].y;
+  }
   return false;
 }
 

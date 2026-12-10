@@ -18,8 +18,11 @@ const ECO = new Set(['extractor', 'extractor_t2', 'fabricator', 'hq']);
 const PROD = new Set(['land_factory', 'air_factory', 'shipyard', 'exp_factory', 'land_factory_t2', 'air_factory_t2', 'shipyard_t2']);
 const DEF = new Set(['turret_gun', 'turret_gun_t2', 'turret_aa', 'turret_artillery', 'turret_naval']);
 
+const SPEC = new Set(['nuke_silo', 'antinuke', 'radar', 'repair_bay']);
+
 export function buildTab(key) {
   const d = UNITS[key];
+  if (SPEC.has(key)) return 'spec';
   if (ECO.has(key)) return 'eco';
   if (PROD.has(key)) return 'prod';
   if (DEF.has(key)) return 'def';

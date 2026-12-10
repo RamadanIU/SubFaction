@@ -47,7 +47,15 @@ export function cmdProduce(game, pid, cmd) {
     return false;
   }
   if (f.queue.length >= MAX_QUEUE) { notifyError(game, pid, 'Очередь переполнена'); return false; }
-  const add = Math.min(count, MAX_QUEUE - f.queue.length);
+  let add = Math.min(count, MAX_QUEUE - f.queue.length);
+  if (UNITS[key].isAmmo) {
+    // шахта: не больше вместимости (готовые + в очереди)
+    let have = f.ammo || 0;
+    for (const it of f.queue) if (UNITS[it.type]?.isAmmo) have++;
+    const room = (f.def.ammoCap || 0) - have;
+    if (room <= 0) { notifyError(game, pid, 'Шахта заполнена'); return false; }
+    add = Math.min(add, room);
+  }
   for (let i = 0; i < add; i++) f.queue.push({ type: key, progress: 0, paid: 0 });
   if (game.players[pid].credits < 1) notifyError(game, pid, 'Недостаточно кредитов');
   return true;
@@ -60,7 +68,15 @@ export function updateFactory(game, f, dt) {
   const item = f.queue[0];
   const def = UNITS[item.type];
   if (!def) { f.queue.shift(); return; }
-  if (S.unitCounts[f.owner] >= game.cfg.unitCap) {
+  const ammo = !!def.isAmmo;
+  if (ammo && (f.ammo || 0) >= (f.def.ammoCap || 0)) {
+    // шахта полна — снимаем лишнее с возвратом оплаченного
+    const it = f.queue.shift();
+    if (it.paid > 0) game.earn(f.owner, it.paid);
+    f.stalled = false;
+    return;
+  }
+  if (!ammo && S.unitCounts[f.owner] >= game.cfg.unitCap) {
     f.stalled = true;
     const p = game.players[f.owner];
     if (!p.isAI && game.time - (S.capNotify[f.owner] || -99) > 20) {
@@ -86,6 +102,16 @@ export function updateFactory(game, f, dt) {
   item.progress += dp;
   if (item.progress >= 1 - 1e-9) {
     f.queue.shift();
+    if (ammo) {
+      f.ammo = (f.ammo || 0) + 1;
+      game.players[f.owner].stats.unitsBuilt++;
+      game.emit('ammoReady', f, item.type);
+      if (!game.players[f.owner].isAI) notifyPlayer(game, f.owner, `${def.name} готова (${f.ammo}/${f.def.ammoCap})`, 'done', { x: f.x, y: f.y });
+      let have = f.ammo;
+      for (const it of f.queue) if (UNITS[it.type]?.isAmmo) have++;
+      if (f.repeat && have < (f.def.ammoCap || 0)) f.queue.push({ type: item.type, progress: 0, paid: 0 });
+      return;
+    }
     const u = spawnProduced(game, f, item.type);
     if (u) {
       S.unitCounts[f.owner]++;

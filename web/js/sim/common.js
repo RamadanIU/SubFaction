@@ -99,4 +99,4 @@ export function addEffect(game, type, x, y, size = 1, extra = null) {
   if (extra) Object.assign(fx, extra);
   game.effects.push(fx);
 }
-const FX_LIFE = { explosion: 1.2, hit: 0.3, smoke: 2, muzzle: 0.15, splash: 1, debris: 1.5, build: 0.6, sell: 0.8, spark: 0.4, flak: 0.5, crater: 30 };
+const FX_LIFE = { explosion: 1.2, hit: 0.3, smoke: 2, muzzle: 0.15, splash: 1, debris: 1.5, build: 0.6, sell: 0.8, spark: 0.4, flak: 0.5, crater: 30, nuke: 9 };

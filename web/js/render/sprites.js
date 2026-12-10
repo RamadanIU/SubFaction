@@ -1224,6 +1224,209 @@ B.radar = {
   },
 };
 
+// ---------- T2/T3 обороны и экстракторы ----------
+/** Нашивка уровня: шевроны в углу площадки. */
+function tierMark(c, x, y, n) {
+  for (let k = 0; k < n; k++) {
+    c.fillStyle = k < n ? '#f5c542' : '#555';
+    c.beginPath(); c.moveTo(x - 3, y + k * 2.6); c.lineTo(x, y - 2 + k * 2.6); c.lineTo(x + 3, y + k * 2.6); c.lineTo(x + 3, y + 1.1 + k * 2.6); c.lineTo(x, y - 0.9 + k * 2.6); c.lineTo(x - 3, y + 1.1 + k * 2.6); c.closePath(); c.fill();
+  }
+}
+function armorRing(c, r, col = '#55554e') {
+  c.strokeStyle = shade(col, -0.25); c.lineWidth = 2.2; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke();
+  c.strokeStyle = shade(col, 0.15); c.lineWidth = 0.6; c.beginPath(); c.arc(0, 0, r - 0.8, 0, TAU); c.stroke();
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; circle(c, Math.cos(a) * r, Math.sin(a) * r, 0.9, '#2b2c28'); }
+}
+B.turret_gun_t3 = {
+  base(c, P, w, h) { turretBase(c, P, w, h, '#4c4d47'); armorRing(c, w * 0.36); tierMark(c, w / 2 - 5, -h / 2 + 4, 3); },
+  turret: { at: [0, 0], size: 26, fn: (c, P) => tankTurret(c, P, { r: 8, len: 21, bw: 2, twin: true, brake: true, fume: true, col: '#50554a' }) },
+};
+B.turret_aa_t2 = {
+  base(c, P, w, h) { turretBase(c, P, w, h, '#5b5c57', false); tierMark(c, w / 2 - 5, -h / 2 + 4, 2); },
+  turret: { at: [0, 0], size: 18, fn: (c, P) => { aaTurret(c, P, { r: 6.2, len: 16, col: '#62665a' }); circle(c, -3.5, 0, 2.2, '#c9ced2', 'rgba(0,0,0,0.5)', 0.4); } },
+};
+B.turret_aa_t3 = {
+  base(c, P, w, h) { turretBase(c, P, w, h, '#4f514c', false); armorRing(c, w * 0.34, '#4f514c'); tierMark(c, w / 2 - 5, -h / 2 + 4, 3); },
+  turret: {
+    at: [0, 0], size: 18,
+    fn(c, P) {
+      launcherTurret(c, P, { w: 13, h: 12, cols: 3, rows: 2, col: '#5a6152' });
+      // радар наведения
+      c.fillStyle = '#d7dbd3'; rr(c, -8.5, -3, 2.4, 6, 1); c.fill();
+    },
+  },
+};
+B.turret_artillery_t3 = {
+  base(c, P, w, h) {
+    B.turret_artillery.base(c, P, w, h);
+    armorRing(c, w * 0.42, '#5d5c55');
+    tierMark(c, w / 2 - 6, -h / 2 + 5, 3);
+  },
+  turret: {
+    at: [0, 0], size: 40,
+    fn(c, P) {
+      const g = c.createLinearGradient(0, -2, 0, 2); g.addColorStop(0, '#1e201c'); g.addColorStop(0.5, '#6a6e56'); g.addColorStop(1, '#1e201c');
+      c.fillStyle = g; c.fillRect(4, -2.1, 31, 4.2); c.fillStyle = '#2a2c27'; c.fillRect(32, -3, 5, 6);
+      c.save(); c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 3 * SC;
+      rr(c, -13, -10.5, 22, 21, 3); c.fillStyle = bevel(c, -10.5, 10.5, '#565c44'); c.fill(); c.restore();
+      c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 0.5; rr(c, -13, -10.5, 22, 21, 3); c.stroke();
+      panel(c, -11, -8, 8, 6); panel(c, -11, 2, 8, 6); grille(c, -12, -2, 3, 4, 3);
+      c.fillStyle = P.team; c.fillRect(1, -9, 6, 2); c.fillRect(1, 7, 6, 2);
+    },
+  },
+};
+B.turret_naval_t2 = {
+  base(c, P, w, h) { B.turret_naval.base(c, P, w, h); tierMark(c, w / 2 - 4, -h / 2 + 3, 2); },
+  turret: { at: [0, 0], size: 18, fn: (c, P) => navalTurret(c, P, { r: 5.8, len: 16, bw: 1.4, n: 2 }) },
+};
+B.turret_naval_t3 = {
+  base(c, P, w, h) {
+    B.turret_naval.base(c, P, w, h);
+    c.strokeStyle = '#3d4246'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 15.5, 0, TAU); c.stroke();
+    tierMark(c, w / 2 - 4, -h / 2 + 3, 3);
+  },
+  turret: { at: [0, 0], size: 20, fn: (c, P) => navalTurret(c, P, { r: 6.6, len: 18, bw: 1.6, n: 3 }) },
+};
+B.extractor_t3 = {
+  base(c, P, w, h) {
+    pad(c, w, h, '#76746c');
+    tank(c, -11, -11, 5.4); tank(c, -11, 11, 5.4); tank(c, 12, 12, 4.6, '#b9bdb3'); tank(c, 12, -12, 4.2, '#9da197');
+    c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(-2, -6, 16, 16);
+    c.strokeStyle = '#d0a21c'; c.lineWidth = 1.1; c.strokeRect(-4, -8, 14, 14);
+    line(c, -4, -8, 10, 6, '#d0a21c', 0.7); line(c, 10, -8, -4, 6, '#d0a21c', 0.7);
+    line(c, -4, -1, 10, -1, '#d0a21c', 0.5); line(c, 3, -8, 3, 6, '#d0a21c', 0.5);
+    c.fillStyle = '#3f4245'; c.fillRect(-15, -4, 9, 8); grille(c, -15, -4, 9, 8, 6);
+    teamStripe(c, P, -18, 16.2, 14, 1.8);
+    tierMark(c, 15, -17, 3);
+  },
+  anim(ctx, e, t, P) {
+    ctx.save(); ctx.translate(e.x + 3, e.y - 1); ctx.rotate(t * 4.2);
+    circle(ctx, 0, 0, 4, '#6b6f73', '#222', 0.5);
+    ctx.strokeStyle = '#e4e6e0'; ctx.lineWidth = 0.9;
+    for (let k = 0; k < 4; k++) { const a = (k / 4) * TAU; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 3.6, Math.sin(a) * 3.6); ctx.stroke(); }
+    ctx.restore();
+    blink(ctx, e.x + 10, e.y - 8, t, '#ffcc00', 0.2);
+    blink(ctx, e.x - 4, e.y - 8, t, '#ff5a3c', 0.7);
+  },
+};
+
+// ---------- стратегические шахты ----------
+const SILO_H = [[-17, -10], [17, -10]];   // крышки ядерной шахты (2 ракеты)
+function siloHatch(c, x, y, r) {
+  circle(c, x, y, r + 2.6, '#3a3b37', 'rgba(0,0,0,0.6)', 0.5);
+  c.save(); c.beginPath(); c.arc(x, y, r + 2.4, 0, TAU); c.arc(x, y, r + 0.6, 0, TAU, true); c.clip();
+  hazard(c, x - r - 3, y - r - 3, (r + 3) * 2, (r + 3) * 2, 2.2); c.restore();
+  circle(c, x, y, r, radial(c, x, y, r, '#7c7f78'), 'rgba(0,0,0,0.65)', 0.6);
+  line(c, x - r, y, x + r, y, 'rgba(0,0,0,0.55)', 0.7);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU; circle(c, x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.82, 0.7, '#2b2c28'); }
+}
+B.nuke_silo = {
+  base(c, P, w, h) {
+    pad(c, w, h, '#8a8880');
+    // бетонный бруствер
+    c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 1; c.strokeRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8);
+    for (const [x, y] of SILO_H) siloHatch(c, x, y, 11);
+    const r = block(c, -18, 10, 36, 16, 8, '#6b7178');
+    vent(c, r.x + 6, r.y + 8, 2.2); vent(c, r.x + 30, r.y + 8, 2.2);
+    grille(c, r.x + 12, r.y + 4, 12, 7, 6);
+    teamStripe(c, P, r.x, r.y + r.h - 3, r.w, 2.2);
+    // знак радиационной опасности
+    c.save(); c.translate(0, -10);
+    circle(c, 0, 0, 5, '#f2c21b', 'rgba(0,0,0,0.6)', 0.4);
+    c.fillStyle = '#1b1b1b';
+    for (let k = 0; k < 3; k++) { const a = -Math.PI / 2 + (k / 3) * TAU; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 4.2, a - 0.5, a + 0.5); c.closePath(); c.fill(); }
+    circle(c, 0, 0, 1.1, '#f2c21b'); circle(c, 0, 0, 0.7, '#1b1b1b');
+    c.restore();
+    hazard(c, -w / 2 + 3, h / 2 - 5, w - 6, 1.8, 1.4);
+  },
+  anim(ctx, e, t, P) {
+    const ammo = e.ammo || 0;
+    const since = (game0?.time ?? 0) - (e.lastLaunch ?? -99);   // после пуска створки открыты ~3 с
+    for (let i = 0; i < SILO_H.length; i++) {
+      const [hx, hy] = SILO_H[i];
+      const x = e.x + hx, y = e.y + hy;
+      const loaded = i < ammo;
+      const open = i === ammo && since < 3 ? Math.min(1, since * 3, (3 - since) * 2) : 0;
+      if (open > 0.02) {
+        // створки разъехались: видна шахта и боеголовка
+        ctx.fillStyle = '#0d0e0d'; ctx.beginPath(); ctx.arc(x, y, 10 * open, 0, TAU); ctx.fill();
+      }
+      if (loaded) {
+        ctx.fillStyle = '#e8e6df'; ctx.beginPath(); ctx.arc(x, y, 4.2, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill();
+      }
+      // индикатор готовности
+      const col = loaded ? '#4ade80' : '#ef4444';
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x + 12, y - 12, 0, x + 12, y - 12, 3.2); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x + 12, y - 12, 3.2, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    blink(ctx, e.x, e.y + 4, t, '#ff3b30', 0.3);
+  },
+};
+B.antinuke = {
+  base(c, P, w, h) {
+    pad(c, w, h, '#84837c');
+    // 10 ячеек перехватчиков (5×2)
+    rr(c, -24, -22, 34, 18, 2); c.fillStyle = '#5d6063'; c.fill(); c.strokeStyle = 'rgba(0,0,0,0.5)'; c.lineWidth = 0.5; c.stroke();
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 5; k++) circle(c, -20 + k * 6.5, -17.5 + r * 9, 2.6, '#3a3d40', 'rgba(0,0,0,0.6)', 0.4);
+    // пункт управления
+    const b = block(c, -24, 4, 22, 18, 7, '#6d747b');
+    vent(c, b.x + 6, b.y + 6, 2); grille(c, b.x + 11, b.y + 9, 8, 6, 5);
+    teamStripe(c, P, b.x, b.y + b.h - 3, b.w, 2);
+    // РЛС: основание купола
+    circle(c, 14, 12, 10.5, '#55595d', 'rgba(0,0,0,0.5)', 0.5);
+    hazard(c, 2, -27, 24, 1.6, 1.2);
+  },
+  anim(ctx, e, t, P) {
+    const ammo = e.ammo || 0;
+    let k = 0;
+    for (let r = 0; r < 2; r++) for (let q = 0; q < 5; q++, k++) {
+      const x = e.x - 20 + q * 6.5, y = e.y - 17.5 + r * 9;
+      if (k < ammo) { ctx.fillStyle = '#d6dbe0'; ctx.beginPath(); ctx.arc(x, y, 1.9, 0, TAU); ctx.fill(); ctx.fillStyle = '#2f6fd6'; ctx.beginPath(); ctx.arc(x, y, 0.9, 0, TAU); ctx.fill(); }
+    }
+    // купол РЛС с вращающимся лучом
+    ctx.save(); ctx.translate(e.x + 14, e.y + 12);
+    const g = ctx.createRadialGradient(-3, -3, 1, 0, 0, 9.5); g.addColorStop(0, '#f4f6f2'); g.addColorStop(1, '#9ba19a');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU); ctx.fill();
+    ctx.rotate(t * 2.2);
+    ctx.fillStyle = 'rgba(60,170,255,0.35)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 9, -0.35, 0.35); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    blink(ctx, e.x + 22, e.y - 24, t, ammo ? '#4ade80' : '#ef4444', 0.1);
+  },
+};
+
+// ---------- ракеты (иконки боеприпасов) ----------
+function missileTop(c, L, W, body, nose, band) {
+  // корпус
+  rr(c, -L / 2, -W / 2, L, W, W / 2); c.fillStyle = bevel(c, -W / 2, W / 2, body, 1.2); c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 0.5; c.stroke();
+  // головная часть
+  c.beginPath(); c.moveTo(L / 2 - W * 1.4, -W / 2); c.quadraticCurveTo(L / 2 + W * 0.6, 0, L / 2 - W * 1.4, W / 2); c.closePath();
+  c.fillStyle = bevel(c, -W / 2, W / 2, nose, 1.2); c.fill();
+  // стабилизаторы
+  c.fillStyle = shade(body, -0.35);
+  poly(c, [-L / 2 + 1, -W / 2, -L / 2 + W * 1.6, -W / 2, -L / 2 - 0.5, -W * 1.35]); c.fill();
+  poly(c, [-L / 2 + 1, W / 2, -L / 2 + W * 1.6, W / 2, -L / 2 - 0.5, W * 1.35]); c.fill();
+  if (band) { c.fillStyle = band; c.fillRect(-L * 0.05, -W / 2, 1.6, W); }
+}
+U.nuke_missile = {
+  size: 17,
+  hull(c, P) {
+    missileTop(c, 30, 6.4, '#e7e5de', '#3c3f3a', P.team);
+    c.save(); c.translate(-4, 0);
+    circle(c, 0, 0, 2.6, '#f2c21b');
+    c.fillStyle = '#1b1b1b';
+    for (let k = 0; k < 3; k++) { const a = (k / 3) * TAU; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 2.2, a - 0.5, a + 0.5); c.closePath(); c.fill(); }
+    c.restore();
+  },
+};
+U.antinuke_missile = {
+  size: 14,
+  hull(c, P) { missileTop(c, 24, 4.4, '#c9ced3', '#2f6fd6', P.team); },
+};
+
 // ============================ кэш спрайтов ============================
 function render(key, half, fn) {
   let s = cache.get(key);

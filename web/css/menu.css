@@ -325,3 +325,19 @@ body.in-game.settings-open .menu-root .screen.active { background: rgba(6,9,14,.
   .tl-lane { grid-template-columns: minmax(64px, 26%) 1fr; }
 }
 .field > span small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; margin-top: .1rem; }
+
+/* ---------- обновление из GitHub ---------- */
+.field.text > span { flex: 0 0 40%; }
+.field.text input { flex: 1; min-width: 0; min-height: 40px; padding: .4rem .7rem; border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(8,12,20,.6); color: var(--text); font: inherit; font-size: .9rem; }
+.field.text input:focus { outline: none; border-color: var(--accent); }
+body.touch .field.text input { min-height: var(--tap); }
+.upd-ver { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0 .5rem; color: #c9d4e3; font-size: .95rem; }
+.upd-ver b { text-align: right; font-weight: 600; color: var(--text); word-break: break-word; }
+.upd-status { min-height: 1.3em; margin-top: .4rem; font-size: .85rem; color: var(--muted); line-height: 1.35; white-space: pre-line; }
+.upd-status.ok { color: #8fe3a5; }
+.upd-status.err { color: #ff9c9c; }
+.upd-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: .45rem; }
+.upd-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+.upd-btns { display: flex; flex-wrap: wrap; gap: .5rem; }
+.upd-btns .mbtn { flex: 1 1 auto; }
+.upd-panel.busy .upd-btns .mbtn { opacity: .55; pointer-events: none; }
