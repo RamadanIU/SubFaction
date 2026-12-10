@@ -175,7 +175,7 @@ onMapChanged(tx, ty, w, h)
 
 ## Рендер
 Кадр (`render/renderer.js`, «Интерфейс»): очистка → `camera.applyTo(ctx)` → terrain.draw → сущности по слоям (sub → sea → ground-здания → ground-юниты) через `drawEntity` → `drawProjectiles` → air через `drawEntity` → `drawEffects` → terrain.drawFog → оверлеи выделения/HP/призрак постройки (UI).
-Стратегический обзор (`renderStrategic`): при `camera.zoom <= camera.strategicZoom` (максимальное отдаление) сессия ставит `body.strategic-view` (HUD скрыт), рендер рисует обзорную карту, туман миникарты и иконки `ui/mapIcons.js` (`getMapIcon(type, color, size, dpr)`) вместо спрайтов.
+Стратегический обзор (`renderStrategic`): при `camera.zoom <= camera.strategicZoom` (максимальное отдаление) сессия ставит `body.strategic-view` (HUD скрыт), рендер рисует обзорную карту, туман миникарты и иконки `ui/mapIcons.js` (`getMapIcon(type, color, size, dpr)`) вместо спрайтов. Значок — строго один цвет (цвет игрока), без обводки, теней и вторых цветов, с крупным силуэтом, по которому ясен тип (танк, самолёт, вертолёт, корабль…); у зданий — сплошная плашка с вырезанным знаком. Выделение значок не перекрашивает — вокруг него рисуется кольцо. Правила проверяет `tests/icons-test.mjs`.
 `render/sprites.js` («Симуляция»):
 ```
 preloadSprites(game)                         // предрендер спрайтов в offscreen canvas по типу и цвету

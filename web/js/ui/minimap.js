@@ -176,10 +176,14 @@ export class Minimap {
       for (const e of list) {
         const col = game.players[e.owner]?.color?.main || '#aaaaaa';
         const sz = iconSizeFor(e.def, base) * ((e.built ?? 1) < 1 ? 0.8 : 1);
-        const ic = getMapIcon(e.type, col, sz, dpr, { sel: sel.has(e.id) && e.owner === pid });
+        const ic = getMapIcon(e.type, col, sz, dpr);
         if ((e.built ?? 1) < 1) g.globalAlpha = 0.55;
-        g.drawImage(ic, e.x * kx - sz / 2, e.y * ky - sz / 2, sz, sz);
+        g.drawImage(ic, Math.round((e.x * kx - sz / 2) * dpr) / dpr, Math.round((e.y * ky - sz / 2) * dpr) / dpr, sz, sz);
         g.globalAlpha = 1;
+        if (e.owner === pid && sel.has(e.id)) {                       // выделение — кольцо вокруг значка (сам значок не перекрашивается)
+          g.strokeStyle = '#4ade80'; g.lineWidth = 1;
+          g.beginPath(); g.arc(e.x * kx, e.y * ky, Math.max(3, sz * 0.72), 0, Math.PI * 2); g.stroke();
+        }
       }
     }
     // ядерные ракеты в полёте: точка и круг цели
