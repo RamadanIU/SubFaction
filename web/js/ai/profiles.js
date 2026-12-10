@@ -60,6 +60,17 @@ export const PROFILES = {
     defenseQuota: 3, turrets: 2, queue: 2, incomeBonus: 0.25, scoutAgain: 150, sloppy: false,
     airShare: 0.3, navalShare: 0.35, recall: true, firstAttack: 0,
   },
+  // «Непобедимый»: без бонусов к доходу. Его превосходство — в решениях (модули js/ai/invincible/*),
+  // эти числа нужны общим модулям (разведка, стратегическое оружие, технологии), которые он переиспользует.
+  invincible: {
+    stratPeriod: 0.5, tactPeriod: 0.2, skipChance: 0,
+    builders: [5, 14], expandBuilders: 4, maxFactories: 7,
+    t2Time: 280, t2Income: 22, extUpgradeTime: 330, expTime: 900, expIncome: 55,
+    waveMin: 520, waveGrow: 0.1, attackRatio: 1.35, retreatRatio: 1.15,
+    micro: true, focusFire: true, multiProng: true, raid: 4,
+    defenseQuota: 4, turrets: 3, queue: 2, incomeBonus: 0, scoutAgain: 75, sloppy: false,
+    airShare: 0.2, navalShare: 0.35, recall: true, firstAttack: 0,
+  },
 };
 
 export function getProfile(difficulty) {

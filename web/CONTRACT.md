@@ -36,7 +36,7 @@
 
 ## Game (`js/core/game.js`)
 ```
-new Game({ mapId, seed?, players:[{name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal'}],
+new Game({ mapId, seed?, players:[{name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal'|'invincible'}],
            startCredits?, unitCap?, fog?, victory?: 'buildings'|'hq', localPlayer? })
 game.map, game.pathfinder, game.fog, game.rng (детерминированный RNG — использовать вместо Math.random в симуляции)
 game.players[i] = {id, name, team, colorIndex, color, credits, income, isAI, difficulty, defeated, start:{x,y}, stats}
@@ -187,3 +187,4 @@ getIcon(type, colorIndex, size) -> HTMLCanvasElement   // иконка для к
 
 ## ИИ (`js/ai/ai.js`)
 `export class AIController { constructor(game, playerId, difficulty); update(dt) }` — вызывается каждый тик, сам себя троттлит. Читает состояние только через публичные поля и видимость своей команды (на 'brutal' может быть бонус к доходу, но не «видеть всё»). Приказы — только через `game.issue`.
+Контроллер создаётся через `createAI(game, playerId, difficulty)` (`js/ai/factory.js`): для 'invincible' — `InvincibleAI` (`js/ai/invincible/`, наследник `AIController` со своими модулями экономики, укреплений, производства, технологий и армии; без бонусов к доходу), иначе `AIController`. Тестовая фора по доходу (`player.incomeMult`) задаётся только в `tests/ai-invincible.mjs`.

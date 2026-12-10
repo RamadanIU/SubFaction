@@ -20,11 +20,12 @@ const SLOT_TYPES = [
   { v: 'normal', t: 'ИИ · средний' },
   { v: 'hard', t: 'ИИ · сложный' },
   { v: 'brutal', t: 'ИИ · безумный' },
+  { v: 'invincible', t: 'ИИ · непобедимый' },
   { v: 'closed', t: 'Закрыто' },
 ];
 const SIZE_NAMES = { S: 'Малая', M: 'Средняя', L: 'Большая', XL: 'Огромная' };
 const THEME_NAMES = { temperate: 'Умеренный', desert: 'Пустыня', arctic: 'Арктика', islands: 'Острова', archipelago: 'Архипелаг', volcanic: 'Вулкан', canyon: 'Каньон', lakes: 'Озёра', river: 'Река', continental: 'Континент', coast: 'Побережье', swamp: 'Болото' };
-const DIFF_NAMES = { easy: 'лёгкий', normal: 'средний', hard: 'сложный', brutal: 'безумный' };
+const DIFF_NAMES = { easy: 'лёгкий', normal: 'средний', hard: 'сложный', brutal: 'безумный', invincible: 'непобедимый' };
 
 export class App {
   constructor(audio) {
