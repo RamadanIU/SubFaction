@@ -8,6 +8,9 @@
 //     решающем перевесе по оценке боя (combat.js) над всем, что известно у цели, и над известной армией врага.
 //   • Оборона упреждающая: на базе всегда гарнизон (юниты + турели + ПВО), на узлы под ударом выезжает армия,
 //     если бой выигрывается с учётом турелей узла; иначе — ждёт врага под своими турелями.
+//   • Беспокойщики: 2–3 быстрых багги с первой минуты кусают строителей врага — его строитель от любого попадания
+//     бросает стройку и надолго обходит это месторождение. Экспансия врага встаёт, наша — нет.
+//   • Ударные вертолёты копятся скрытно и вводятся сразу группой: враг строит ПВО, только увидев авиацию.
 // ТАКТИКА
 //   • Локальная оценка каждого боя каждые 0,2 с: проигрываем — отход под ближайшие турели (враг идёт за нами
 //     в зону поражения), выигрываем — добиваем. Укреплённую цель — осада: артиллерия бьёт турели с дальней
@@ -23,9 +26,6 @@ import { stats, d2, dist, medianCenter, isCombatDef, rawPower } from '../util.js
 import { summarize, battle, dpsVs, rangeVs, isTurret } from './combat.js';
 
 const RAIDERS = new Set(['hover_tank', 'heavy_hover']);
-// Флаги для экспериментов на стенде (в игре не используются).
-const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};
-const FLAGS = (typeof process !== 'undefined' && process.env?.INV_FLAGS) ? Object.fromEntries(process.env.INV_FLAGS.split(',').map((k) => [k, true])) : {};
 
 /** Сила против наземных целей (зенитки и истребители не в счёт: по танкам они не стреляют). */
 function surfacePower(list) {
@@ -98,7 +98,7 @@ export class InvMilitary extends Military {
     this.assign();
     this.updateRepairs();
     this.zoneStrategy();
-    if (!FLAGS.noHarass) this.harassStrategy();
+    this.harassStrategy();
     this.mainStrategy(this.main);
     this.reserveStrategy();
     this.guardStrategy();
@@ -116,7 +116,7 @@ export class InvMilitary extends Military {
     const pw = surfacePower(this.enemyArmyKnown(null, 150));
     const dt = now - (this.peakT ?? now);
     this.peakT = now;
-    this.enemyPeak = Math.max(pw, (this.enemyPeak || 0) * Math.pow(0.5, dt / (KN.peakHL ?? 150)));
+    this.enemyPeak = Math.max(pw, (this.enemyPeak || 0) * Math.pow(0.5, dt / 150));
   }
 
   /**
@@ -320,8 +320,8 @@ export class InvMilitary extends Military {
     }
     // 2) выезд на атакованный узел, если бой выигрывается
     if (sq.state !== 'attack' && sq.state !== 'siege') {
-      // мелкие стычки у форпостов — дело гарнизона, турелей и резерва; главная армия — на серьёзные угрозы
-      const inc = this.chooseIncident(units, c, { minPow: Math.max(KN.incMin ?? 0, pw * (KN.incFrac ?? 0)), needUnits: true });
+      // выезд на атакованный узел (на воздушные налёты — не выезжаем: по вертолётам танки не стреляют)
+      const inc = this.chooseIncident(units, c, { needUnits: true });
       if (inc) { sq.state = 'intercept'; sq.incT = now; this.advance(sq, units, c, this.incidentPoint(inc)); return; }
       if (sq.state === 'intercept' && now - (sq.incT || 0) < 5) return;
     } else {
@@ -382,9 +382,8 @@ export class InvMilitary extends Military {
     const healthy = units.reduce((a, u) => a + u.hp / u.def.hp, 0) / units.length > 0.8;
     const minPw = Math.min(900, 300 + now * 0.5);
     const raw = surfacePower(units.concat(this.members(this.reserve), this.members(this.defense), this.members(this.air)));
-    const peakOk = raw >= (this.enemyPeak || 0) * (KN.peak ?? 1.25);
-    this.holdDbg = { ev: +ev.ratio.toFixed(2), armyEv: +armyEv.toFixed(2), raw: raw | 0, peak: (this.enemyPeak || 0) | 0, gathered, healthy, pw: pw | 0, n: units.length };
-    if ((gathered || big) && healthy && pw >= minPw && peakOk && ((ev.ratio >= (KN.evA ?? 1.7) && armyEv >= (KN.armyA ?? 1.3)) || (big && ev.ratio >= 1.2))) {
+    const peakOk = raw >= (this.enemyPeak || 0) * 1.25;
+    if ((gathered || big) && healthy && pw >= minPw && peakOk && ((ev.ratio >= 1.7 && armyEv >= 1.3) || (big && ev.ratio >= 1.2))) {
       sq.state = 'attack'; sq.target = tgt; sq.startPower = pw; sq.launchedT = now;
       sq.lastC = { x: c.x, y: c.y }; sq.lastMoveT = now; sq.retargetT = now;
       this.wave++; this.attacks++;
@@ -764,9 +763,9 @@ export class InvMilitary extends Military {
   /** Нужное число беспокойщиков (производство спрашивает). */
   harassWant() {
     const ai = this.ai, t = ai.game.time;
-    if (FLAGS.noHarass || !this.harassType()) return 0;
-    if (t > (KN.hEnd ?? 900)) return 0;
-    return t < 420 ? (KN.h1 ?? 3) : (KN.h2 ?? 2);
+    if (!this.harassType()) return 0;
+    if (t > 900) return 0;
+    return t < 420 ? 3 : 2;
   }
 
   /** Безопасна ли точка для багги: нет вооружённой наземной силы врага (техника — по свежим данным, турели — по памяти). */
@@ -874,7 +873,7 @@ export class InvMilitary extends Military {
     if (!near.length) return;
     const armed = near.filter((e) => e.def.weapons?.length && e.built >= 1);
     // локальная оценка боя
-    if (!FLAGS.noRetreat && armed.length && (sq.role !== 'defense' || !ai.defense.incidents.some((i) => i.site.home)) && sq.state !== 'retreat') {
+    if (armed.length && (sq.role !== 'defense' || !ai.defense.incidents.some((i) => i.site.home)) && sq.state !== 'retreat') {
       const fx = armed.reduce((a, e) => a + e.x, 0) / armed.length, fy = armed.reduce((a, e) => a + e.y, 0) / armed.length;
       const mine = units.filter((u) => d2(u.x, u.y, c.x, c.y) < 650 * 650);
       const ev = this.evalFight(mine, (c.x + fx) / 2, (c.y + fy) / 2, 600);
@@ -888,16 +887,16 @@ export class InvMilitary extends Military {
       }
     }
     // под огнём артиллерии: стоять нельзя — либо бросок на батарею, либо выход из-под обстрела
-    if (!FLAGS.noShell && sq.state !== 'retreat' && sq.state !== 'siege' && this.shelledResponse(sq, units, c, near)) return;
+    if (sq.state !== 'retreat' && sq.state !== 'siege' && this.shelledResponse(sq, units, c, near)) return;
     // преследование: разбитая волна отходит — добиваем (особенно медленную артиллерию), но недалеко от своих
     if ((sq.lastRatio ?? 0) > 2.2 && armed.length && sq.role !== 'raid' && sq.state !== 'attack' && sq.state !== 'siege') {
       const tgt = armed.filter((e) => !e.def.isBuilding).sort((a, b) => (stats(b.def).arty - stats(a.def).arty) || (d2(a.x, a.y, c.x, c.y) - d2(b.x, b.y, c.x, c.y)))[0];
       if (tgt && d2(tgt.x, tgt.y, c.x, c.y) < 650 * 650) this.sendTo(sq, units.filter((u) => !stats(u.def).arty), tgt.x, tgt.y, true);
     }
-    if (!FLAGS.noPull) this.pullBackDamaged(units, armed);
-    if (!FLAGS.noArty) this.artilleryMicro(units, armed);
-    if (!FLAGS.noCB) this.counterBattery(units);
-    if (!FLAGS.noFocus) this.focusFire(units, near, sq.role === 'raid');
+    this.pullBackDamaged(units, armed);
+    this.artilleryMicro(units, armed);
+    this.counterBattery(units);
+    this.focusFire(units, near, sq.role === 'raid');
   }
 
   /**

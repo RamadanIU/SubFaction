@@ -3,14 +3,13 @@
 // не копить деньги. Укрепления — из fortify.js, технологии — из tech.js, ракетное оружие — общий strategic.js.
 import { Planner, FAMILY } from '../planner.js';
 
-const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};
 
 const FACTORY_KEYS = { land: 'land_factory', air: 'air_factory', sea: 'shipyard' };
 
 export class InvPlanner extends Planner {
   factoryPlan() {
     const ai = this.ai, t = ai.game.time, inc = ai.income, mode = ai.mode;
-    let n = Math.round((inc + Math.min(ai.credits, 4000) / 120) / (KN.fdiv ?? 23));
+    let n = Math.round((inc + Math.min(ai.credits, 4000) / 120) / 23);
     if (t < 85) n = Math.min(n, 1);
     else if (t < 150) n = Math.min(n, 2);
     n = Math.max(1, Math.min(ai.p.maxFactories + Math.floor(Math.max(0, inc - 120) / 50), n));
@@ -27,8 +26,7 @@ export class InvPlanner extends Planner {
     } else {
       // авиазавод — когда противник летает (перехватчики) или позже для ударов по артиллерии/строителям
       // авиазавод рано: ударные вертолёты — главный козырь против армии без ПВО
-      plan.air = (n >= 3 || (n >= 2 && t > 140) || (sawAir && ai.intel.comp.air > 1200 && n >= 2)) ? Math.max(1, Math.round(n * (KN.air ?? 0.4))) : 0;
-      if (KN.air === 0) plan.air = 0;
+      plan.air = (n >= 3 || (n >= 2 && t > 140) || (sawAir && ai.intel.comp.air > 1200 && n >= 2)) ? Math.max(1, Math.round(n * 0.4)) : 0;
       if (naval && (enemyNavy || (n >= 4 && t > 480))) plan.sea = enemyNavy ? Math.max(1, Math.round(n * 0.3)) : 1;
       plan.land = Math.max(1, n - plan.air - plan.sea);
     }

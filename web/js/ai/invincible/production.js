@@ -1,12 +1,10 @@
 // «Непобедимый»: производство. Без DOM.
 // Состав армии — контр-разведка: ядро из танков (на T2 — тяжёлые, их броня гасит урон лёгкой техники),
 // артиллерия/РСЗО против скоплений и турелей, ПВО пропорционально авиации врага (с запасом),
-// быстрые ховеры — рейдовая группа по экстракторам и строителям врага.
+// багги-беспокойщики против строителей врага (на островах — ховеры), авиазавод рано — ударные вертолёты.
 import { UNITS } from '../../data/units.js';
 import { Production } from '../production.js';
 
-// Ручки для экспериментов на стенде (в игре не используются).
-const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};
 
 export class InvProduction extends Production {
   update() {
@@ -53,10 +51,7 @@ export class InvProduction extends Production {
     // беспокойщики: багги против строителей врага
     const hType = ai.military.harassType?.();
     if (hType && ai.military.harass.ids.size < ai.military.harassWant() && this.can(f, hType)) return hType;
-    // рейдеры: с первых минут — по дальним экстракторам и строителям врага
-    const directN = this.armyCount(['light_tank', 'heavy_tank']);
-    if (KN.raid && ai.military.raidShort() > 0 && t > 70 && directN >= 2 && !ai.pressure) return t2 && ai.credits > 900 ? 'heavy_hover' : 'hover_tank';
-    const shares = { direct: 1, arty: KN.arty ?? 0.2, aa: 0 };
+    const shares = { direct: 1, arty: 0.2, aa: 0 };
     if (this.sawAir()) shares.aa = Math.max(0.14, Math.min(0.45, es.air * 1.25));
     if (es.turret > 1200) shares.arty += 0.08;
     if (es.turret > 3000) shares.arty += 0.08;

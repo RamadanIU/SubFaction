@@ -17,6 +17,7 @@ const COVER_G = 175;     // px — пушечная турель прикрыв�
 const COVER_A = 290;     // px — зенитная
 const ALERT_R = 560;     // px — враг ближе этого к зданию узла — инцидент
 
+
 export class Fortify {
   constructor(ai) {
     this.ai = ai;

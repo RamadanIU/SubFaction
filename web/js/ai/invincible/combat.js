@@ -7,7 +7,6 @@ import { UNITS } from '../../data/units.js';
 
 const LAYER_BIT = { sub: 1, sea: 2, ground: 4, air: 8 };
 const _pair = new Map();
-const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};   // кеш dps атакующего типа по типу цели
 
 /** Урон одного попадания оружия w по цели с описанием tdef. */
 export function hitDamage(w, tdef) {
@@ -30,7 +29,7 @@ export function dpsVs(adef, tdef) {
     if (indirect && !tdef.isBuilding && tdef.move !== 'none') {
       // навесной огонь по технике: снаряд летит секунды — движущаяся цель уходит из-под накрытия,
       // а вплотную (мёртвая зона) орудие беспомощно
-      d *= KN.indirect ?? 0.5;
+      d *= 0.5;
     } else if (w.splash) d *= 1 + Math.min(0.8, w.splash / 40);   // площадь: по группе/зданиям бьёт сразу нескольких
     v += d;
   }
