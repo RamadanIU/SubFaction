@@ -19,7 +19,7 @@
 // defenseQuota           — юнитов в обороне базы.
 // turrets                — базовое число пушечных турелей у базы.
 // queue                  — длина очереди завода (больше — быстрее тратит).
-// incomeBonus            — бонус к доходу (только brutal; выдаётся через game.earn, см. ai.js).
+// incomeBonus            — бонус к доходу (сейчас 0 у всех профилей; выдаётся через game.earn, см. ai.js).
 // scoutAgain             — период повторной разведки, с (0 — нет).
 // sloppy                 — неоптимальные решения (easy): случайные паузы и неудачный выбор.
 // firstAttack            — не начинать атаки раньше этого времени, с.
@@ -57,7 +57,7 @@ export const PROFILES = {
     t2Time: 260, t2Income: 30, extUpgradeTime: 340, expTime: 780, expIncome: 60,
     waveMin: 520, waveGrow: 0.1, attackRatio: 1.2, retreatRatio: 1.4,
     micro: true, focusFire: true, multiProng: true, raid: 5,
-    defenseQuota: 3, turrets: 2, queue: 2, incomeBonus: 0.25, scoutAgain: 150, sloppy: false,
+    defenseQuota: 3, turrets: 2, queue: 2, incomeBonus: 0, scoutAgain: 150, sloppy: false,
     airShare: 0.3, navalShare: 0.35, recall: true, firstAttack: 0,
   },
   // «Непобедимый»: без бонусов к доходу. Его превосходство — в решениях (модули js/ai/invincible/*),

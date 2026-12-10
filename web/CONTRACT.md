@@ -186,5 +186,5 @@ getIcon(type, colorIndex, size) -> HTMLCanvasElement   // иконка для к
 Камера (`render/camera.js`): `x, y, zoom, viewW, viewH, dpr`, `toWorld, toScreen, bounds(), applyTo(ctx), centerOn`.
 
 ## ИИ (`js/ai/ai.js`)
-`export class AIController { constructor(game, playerId, difficulty); update(dt) }` — вызывается каждый тик, сам себя троттлит. Читает состояние только через публичные поля и видимость своей команды (на 'brutal' может быть бонус к доходу, но не «видеть всё»). Приказы — только через `game.issue`.
+`export class AIController { constructor(game, playerId, difficulty); update(dt) }` — вызывается каждый тик, сам себя троттлит. Читает состояние только через публичные поля и видимость своей команды (бонусов к доходу нет ни на одной сложности, «видеть всё» тоже нельзя). Приказы — только через `game.issue`.
 Контроллер создаётся через `createAI(game, playerId, difficulty)` (`js/ai/factory.js`): для 'invincible' — `InvincibleAI` (`js/ai/invincible/`, наследник `AIController` со своими модулями экономики, укреплений, производства, технологий и армии; без бонусов к доходу), иначе `AIController`. Тестовая фора по доходу (`player.incomeMult`) задаётся только в `tests/ai-invincible.mjs`.
