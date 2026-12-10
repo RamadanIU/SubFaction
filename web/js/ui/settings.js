@@ -12,6 +12,7 @@ export function defaultSettings() {
     hpBars: 'damaged', showFps: false,
     scrollSpeed: 1, edgeScroll: true, inertia: true, vibrate: true,
     uiScale: 1, lang: 'ru',
+    mapIcons: 0.4, // размер значков на миникарте и в стратегическом обзоре (доля от прежнего)
     skirmish: null, // последняя конфигурация схватки
   };
 }

@@ -6,7 +6,7 @@ import * as Sprites from './sprites.js';
 import { TILE } from '../core/constants.js';
 import * as Sim from '../sim/index.js';
 import * as FogMod from '../world/fog.js';
-import { getMapIcon, iconSizeFor } from '../ui/mapIcons.js';
+import { getMapIcon, iconSizeFor, iconScale } from '../ui/mapIcons.js';
 import { renderTilesCanvas } from '../ui/minimap.js';
 
 const TAU = Math.PI * 2;
@@ -116,7 +116,7 @@ export class Renderer {
       if (e.def?.isBuilding) blds.push(e); else if (e.def?.layer === 'air') air.push(e); else units.push(e);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const base = Math.max(11, Math.min(18, Math.round(Math.min(camera.viewW, camera.viewH) / 48)));
+    const base = Math.max(11, Math.min(18, Math.min(camera.viewW, camera.viewH) / 48)) * iconScale();
     const sel = ov.selection;
     for (const list of [blds, units, air]) {
       for (const e of list) {

@@ -1,6 +1,7 @@
 // Тематические значки юнитов и зданий для мини-карты и стратегического обзора.
 // Каждый тип получает свой символ (танк, самолёт, вертолёт, корабль, якорь, звезда ЦК, знак радиации…),
 // раскрашенный в цвет игрока. Значки рисуются векторно один раз и кэшируются по (тип, цвет, размер).
+import { settings } from './settings.js';
 import { UNITS } from '../data/units.js';
 
 const TAU = Math.PI * 2;
@@ -196,15 +197,21 @@ export function symbolOf(type) {
 }
 
 /** Размер значка в CSS-пикселях для обзора с базовым размером base (обычный юнит). */
+/** Масштаб значков из настроек («Размер значков карты»). */
+export function iconScale() {
+  const k = Number(settings.mapIcons);
+  return k > 0 && k <= 2 ? k : 0.4;
+}
+const rnd = (v) => Math.max(2.5, Math.round(v * 2) / 2);
 export function iconSizeFor(def, base) {
   if (!def) return base;
   if (def.isBuilding) {
     const f = Math.max(def.footprint?.[0] || 2, def.footprint?.[1] || 2);
-    return Math.round(base * (0.95 + f * 0.16));
+    return rnd(base * (0.95 + f * 0.16));
   }
-  if (def.category === 'experimental') return Math.round(base * 1.6);
-  if (def.tier >= 2 || (def.radius || 10) >= 18) return Math.round(base * 1.18);
-  return base;
+  if (def.category === 'experimental') return rnd(base * 1.6);
+  if (def.tier >= 2 || (def.radius || 10) >= 18) return rnd(base * 1.18);
+  return rnd(base);
 }
 
 // ---------------------------------------------------------------- рисование

@@ -2,7 +2,7 @@
 // Тап/клик/ведение — камера; долгое нажатие или ПКМ — приказ движения выделенным.
 import { TILE } from '../core/constants.js';
 import { vibrate } from './settings.js';
-import { getMapIcon, iconSizeFor } from './mapIcons.js';
+import { getMapIcon, iconSizeFor, iconScale } from './mapIcons.js';
 
 const TERRAIN_COLORS = [[24, 58, 98], [48, 104, 150], [196, 176, 122], [70, 108, 56], [112, 88, 60], [92, 92, 96]];
 
@@ -162,7 +162,7 @@ export class Minimap {
     const sel = this.s.ctrl.selection;
     const rend = this.s.renderer;
     // тематические значки: размер от размера мини-карты
-    const base = Math.max(5, Math.min(9, Math.round(Math.max(W, H) / 26)));
+    const base = Math.max(5, Math.min(9, Math.max(W, H) / 26)) * iconScale();
     const dpr = this.dpr;
     const blds = [], units = [];
     for (const e of game.list) {
