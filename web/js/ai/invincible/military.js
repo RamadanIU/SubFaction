@@ -205,7 +205,7 @@ export class InvMilitary extends Military {
       if (e.ai.sq || e.ai.repair) continue;
       const d = e.def;
       if (!isCombatDef(d)) continue;
-      if (e.type === 'scout_buggy') { this.add(this.harass, e); continue; }
+      if (e.type === 'scout_buggy' || (e.type === this.harassType() && this.harass.ids.size < this.harassWant())) { this.add(this.harass, e); continue; }
       if (d.move === 'air') { this.add(this.air, e); continue; }
       if (d.move === 'sea') { this.add(this.navy, e); continue; }
       const canAttack = d.move === 'hover' ? ai.mode.hoverPath : ai.mode.landPath;
@@ -321,7 +321,7 @@ export class InvMilitary extends Military {
     // 2) выезд на атакованный узел, если бой выигрывается
     if (sq.state !== 'attack' && sq.state !== 'siege') {
       // мелкие стычки у форпостов — дело гарнизона, турелей и резерва; главная армия — на серьёзные угрозы
-      const inc = this.chooseIncident(units, c, { minPow: Math.max(KN.incMin ?? 180, pw * (KN.incFrac ?? 0.2)), needUnits: true });
+      const inc = this.chooseIncident(units, c, { minPow: Math.max(KN.incMin ?? 0, pw * (KN.incFrac ?? 0)), needUnits: true });
       if (inc) { sq.state = 'intercept'; sq.incT = now; this.advance(sq, units, c, this.incidentPoint(inc)); return; }
       if (sq.state === 'intercept' && now - (sq.incT || 0) < 5) return;
     } else {
@@ -753,10 +753,18 @@ export class InvMilitary extends Military {
   }
 
   // ------------------------------------------------------------------ беспокойщики
-  /** Нужное число багги-беспокойщиков (производство спрашивает). */
+  /** Тип беспокойщика: багги по суше; на островах — ховер (идёт по воде). */
+  harassType() {
+    const m = this.ai.mode;
+    if (m.landPath && !m.island) return 'scout_buggy';
+    if (m.hoverPath) return 'hover_tank';
+    return null;
+  }
+
+  /** Нужное число беспокойщиков (производство спрашивает). */
   harassWant() {
     const ai = this.ai, t = ai.game.time;
-    if (FLAGS.noHarass || ai.mode.island || !ai.mode.landPath) return 0;
+    if (FLAGS.noHarass || !this.harassType()) return 0;
     if (t > (KN.hEnd ?? 900)) return 0;
     return t < 420 ? (KN.h1 ?? 3) : (KN.h2 ?? 2);
   }
@@ -839,7 +847,7 @@ export class InvMilitary extends Military {
       }
       if (threat) {
         const a = Math.atan2(u.y - threat.y, u.x - threat.x);
-        const np = ai.pf.nearestPassable('land', u.x + Math.cos(a) * 240, u.y + Math.sin(a) * 240, 8) || ai.home;
+        const np = ai.pf.nearestPassable(u.def.move, u.x + Math.cos(a) * 240, u.y + Math.sin(a) * 240, 8) || ai.home;
         ai.issue({ type: 'move', ids: [u.id], x: np.x, y: np.y });
         u.ai.micro = now + 1.5; u.ai.dest = null;
         if (this.harass.target?.id) this.harass.banned.set(this.harass.target.id, now + 30);

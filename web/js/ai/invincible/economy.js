@@ -12,6 +12,8 @@ import { d2, dist, stats } from '../util.js';
 
 const TASK_TIMEOUT = 120;
 
+const KN = (typeof process !== 'undefined' && process.env?.INV_KN) ? Object.fromEntries(process.env.INV_KN.split(',').map((kv) => { const [k, v] = kv.split('='); return [k, v === undefined ? 1 : +v]; })) : {};
+
 export class InvEconomy extends Economy {
   constructor(ai) {
     super(ai);
@@ -170,7 +172,7 @@ export class InvEconomy extends Economy {
     const extRate = UNITS.extractor.cost / UNITS.extractor.buildTime;
     for (const b of ext) {
       if (expanding >= expandN && !(b.def.move === 'hover' && ai.mode.island)) break;
-      if (now > 300 ? !this.canStart(extRate * 0.5, 0.6) : !this.canOpen(UNITS.extractor.cost)) break;
+      if (now > 300 ? !this.canStart(extRate * 0.5, 0.6) : !this.canOpen(UNITS.extractor.cost, now < 240 ? (KN.eh ?? 30) : 18)) break;
       const pool = this.pickPool(b);
       if (!pool) continue;
       if (this.startBuild(b, 'extractor', pool.x, pool.y, { poolId: pool.id })) { this.claims.set(pool.id, b.id); take(b); expanding++; projects++; this.used += extRate * 0.5; this.open += UNITS.extractor.cost; }
@@ -194,7 +196,7 @@ export class InvEconomy extends Economy {
       if (target && ai.issue({ type: 'assist', ids: [b.id], target: target.id })) {
         b.ai.task = { key: 'assist', x: target.x, y: target.y, t: now, site: target.built < 1 ? target.id : null, done: true }; take(b); continue;
       }
-      const pool = (now < 300 ? this.canOpen(UNITS.extractor.cost) : this.canStart(extRate * 0.5, 0.3)) ? this.pickPool(b) : null;
+      const pool = (now < 300 ? this.canOpen(UNITS.extractor.cost, now < 240 ? (KN.eh ?? 30) : 18) : this.canStart(extRate * 0.5, 0.3)) ? this.pickPool(b) : null;
       if (pool && this.startBuild(b, 'extractor', pool.x, pool.y, { poolId: pool.id })) { this.claims.set(pool.id, b.id); take(b); this.used += extRate * 0.5; this.open += UNITS.extractor.cost; continue; }
       const st = ai.military.stagePoint();
       const hx = (ai.home.x * 2 + st.x) / 3, hy = (ai.home.y * 2 + st.y) / 3;

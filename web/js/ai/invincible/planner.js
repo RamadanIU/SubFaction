@@ -10,7 +10,7 @@ const FACTORY_KEYS = { land: 'land_factory', air: 'air_factory', sea: 'shipyard'
 export class InvPlanner extends Planner {
   factoryPlan() {
     const ai = this.ai, t = ai.game.time, inc = ai.income, mode = ai.mode;
-    let n = Math.round((inc + Math.min(ai.credits, 4000) / 120) / 19);
+    let n = Math.round((inc + Math.min(ai.credits, 4000) / 120) / (KN.fdiv ?? 23));
     if (t < 85) n = Math.min(n, 1);
     else if (t < 150) n = Math.min(n, 2);
     n = Math.max(1, Math.min(ai.p.maxFactories + Math.floor(Math.max(0, inc - 120) / 50), n));
