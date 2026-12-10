@@ -125,9 +125,9 @@ export class Renderer {
         const col = game.players[e.owner]?.color?.main || '#aaaaaa';
         const selected = sel?.has(e.id);
         const sz = iconSizeFor(e.def, base) * ((e.built ?? 1) < 1 ? 0.85 : 1);
-        const ic = getMapIcon(e.type, col, sz, dpr, { sel: selected && e.owner === this.localPlayer });
+        const ic = getMapIcon(e.type, col, sz, dpr);
         ctx.globalAlpha = (e.built ?? 1) < 1 ? 0.55 : 1;
-        ctx.drawImage(ic, s.x - sz / 2, s.y - sz / 2, sz, sz);
+        ctx.drawImage(ic, Math.round((s.x - sz / 2) * dpr) / dpr, Math.round((s.y - sz / 2) * dpr) / dpr, sz, sz);   // по пикселям — чёткие края
         if (selected) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = e.owner === this.localPlayer ? '#4ade80' : '#f87171'; ctx.lineWidth = 1.5;

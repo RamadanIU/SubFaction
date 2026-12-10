@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Steel Front — галерея значков карты</title>
+<!-- ?only=units|buildings  ?size=16..128  ?bg=dark,grass,sand,water  ?sheet=1&zoom=3&sizes=6,8,10,12,16 — лист читаемости в малых размерах -->
+<style>
+  body { margin: 0; padding: 10px; background: #111; color: #ccd; font: 12px/1.3 system-ui, sans-serif; }
+  h2 { margin: 14px 0 6px; font-size: 13px; color: #8ab; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cell { width: 118px; background: #1a2026; border-radius: 4px; padding: 4px; text-align: center; }
+  .cell b { display: block; font-weight: 500; font-size: 10px; color: #9ab; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .strip { display: flex; align-items: center; justify-content: space-around; padding: 3px 0; border-radius: 3px; margin-bottom: 2px; }
+  .bg-water { background: #1f4f78; } .bg-grass { background: #4f6b39; } .bg-sand { background: #b9a578; } .bg-dark { background: #0a0f14; }
+  canvas { display: block; }
+  #bar { position: fixed; top: 6px; right: 8px; background: rgba(0,0,0,.7); padding: 4px 8px; border-radius: 4px; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="bar">цвет: <select id="ci"></select> размер: <select id="sz"><option>16</option><option selected>28</option><option>40</option><option>56</option><option>96</option><option>128</option></select></div>
+<div id="root"></div>
+<script type="module">
+import { UNITS } from '../js/data/units.js';
+import { TEAM_COLORS } from '../js/core/constants.js';
+import { getMapIcon, iconSizeFor, clearMapIcons } from '../js/ui/mapIcons.js';
+
+const params = new URLSearchParams(location.search);
+const ciSel = document.getElementById('ci');
+const szSel = document.getElementById('sz');
+TEAM_COLORS.forEach((t, i) => ciSel.add(new Option(t.name, i)));
+if (params.get('ci')) ciSel.value = params.get('ci');
+if (params.get('size')) szSel.value = params.get('size');
+const keys = Object.keys(UNITS).filter((k) => !UNITS[k].isAmmo || k.endsWith('_missile'));
+const units = keys.filter((k) => !UNITS[k].isBuilding);
+const blds = keys.filter((k) => UNITS[k].isBuilding);
+const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
+
+function put(parent, type, col, size) {
+  const c = getMapIcon(type, col, size, dpr);
+  const cv = document.createElement('canvas');
+  cv.width = c.width; cv.height = c.height;
+  cv.style.width = size + 'px'; cv.style.height = size + 'px';
+  cv.getContext('2d').drawImage(c, 0, 0);
+  parent.append(cv);
+}
+function cell(root, type, col, size) {
+  const d = document.createElement('div'); d.className = 'cell';
+  d.style.width = Math.max(118, size + 40) + 'px';
+  for (const bg of (params.get('bg') || 'dark,grass,sand,water').split(',')) {
+    const s = document.createElement('div'); s.className = 'strip bg-' + bg;
+    const big = size, small = Math.max(6, Math.round(size * 0.4));
+    put(s, type, col, big); put(s, type, col, small);
+    d.append(s);
+  }
+  const b = document.createElement('b'); b.textContent = `${type} · ${UNITS[type].name || ''}`; d.append(b);
+  root.append(d);
+}
+// Лист читаемости: каждый тип в реальных малых размерах (CSS-px), с пиксельным увеличением ×zoom.
+function sheet() {
+  clearMapIcons();
+  const root = document.getElementById('root'); root.innerHTML = '';
+  const col = TEAM_COLORS[+ciSel.value].main;
+  const sizes = (params.get('sizes') || '5,6,8,10,12,16,20').split(',').map(Number);
+  const zoom = +(params.get('zoom') || 4);
+  const bg = params.get('bg') || 'dark';
+  const only = params.get('only');
+  const list = only === 'buildings' ? blds : only === 'units' ? units : [...units, ...blds];
+  const tbl = document.createElement('div'); tbl.style.cssText = 'display:grid;gap:3px;align-items:center;grid-template-columns:150px repeat(' + sizes.length + ', auto)';
+  tbl.append(document.createElement('span'));
+  for (const sz of sizes) { const h = document.createElement('b'); h.textContent = sz + 'px'; h.style.cssText = 'font-size:10px;color:#8ab;padding:0 6px'; tbl.append(h); }
+  for (const k of list) {
+    const n = document.createElement('span'); n.textContent = k; n.style.cssText = 'font-size:10px;color:#9ab'; tbl.append(n);
+    for (const sz of sizes) {
+      const c = getMapIcon(k, col, sz, dpr);
+      const cv = document.createElement('canvas'); cv.width = c.width; cv.height = c.height;
+      cv.getContext('2d').drawImage(c, 0, 0);
+      cv.style.cssText = `width:${c.width * zoom}px;height:${c.height * zoom}px;image-rendering:pixelated;margin:2px 6px`;
+      const w = document.createElement('div'); w.className = 'bg-' + bg; w.style.cssText = 'display:flex;align-items:center;justify-content:center';
+      w.append(cv); tbl.append(w);
+    }
+  }
+  root.append(tbl);
+  document.title = 'ready';
+}
+function render() {
+  if (params.get('sheet')) return sheet();
+  clearMapIcons();
+  const root = document.getElementById('root'); root.innerHTML = '';
+  const col = TEAM_COLORS[+ciSel.value].main;
+  const size = +szSel.value;
+  const only = params.get('only');
+  const sections = [['Юниты', units], ['Здания', blds]].filter(([n]) => !only || (only === 'units') === (n === 'Юниты'));
+  for (const [name, list] of sections) {
+    const h = document.createElement('h2'); h.textContent = name; root.append(h);
+    const row = document.createElement('div'); row.className = 'row'; root.append(row);
+    for (const k of list) cell(row, k, col, size);
+  }
+  // обзор в реальном масштабе (все цвета команд)
+  const h = document.createElement('h2'); h.textContent = 'Все цвета команд (базовый размер)'; root.append(h);
+  const row = document.createElement('div'); row.className = 'row'; root.append(row);
+  for (const bg of ['dark', 'grass', 'sand', 'water']) {
+    const s = document.createElement('div'); s.className = 'strip bg-' + bg; s.style.cssText = 'flex-wrap:wrap;gap:6px;padding:8px;width:100%;justify-content:flex-start';
+    for (const t of TEAM_COLORS) for (const k of ['light_tank', 'heavy_tank', 'interceptor', 'bomber', 'gunship', 'frigate', 'hq', 'turret_gun']) put(s, k, t.main, size >= 40 ? 24 : 16);
+    row.append(s);
+  }
+  document.title = 'ready';
+}
+ciSel.onchange = szSel.onchange = render;
+render();
+</script>
+</body>
+</html>
