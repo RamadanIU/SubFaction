@@ -1,5 +1,5 @@
 // Версия игры (без DOM). Показывается в меню и в настройках «Обновление».
-export const APP_VERSION = '0.3';
+export const APP_VERSION = '0.4';
 // Репозиторий и ветка по умолчанию для обновления из GitHub (настройки → Обновление).
 export const UPDATE_REPO = 'RamadanIU/SubFaction';
 export const UPDATE_BRANCH = 'main';

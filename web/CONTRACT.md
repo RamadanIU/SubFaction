@@ -21,6 +21,7 @@
 | `js/data/units.js`, `js/sim/*`, `js/render/sprites.js`, `js/render/effects*.js` | «Симуляция» |
 | `js/ai/*` | «ИИ» |
 | `index.html`, `css/*`, `js/main.js`, `js/ui/*`, `js/render/renderer.js`, `js/render/camera.js`, `js/audio/*`, `manifest.webmanifest`, `sw.js`, `icons/*` | «Интерфейс» |
+| `js/bots/*`, `bots/*`, `tools/gen-bot-docs.mjs`, `tools/BOT_API.template.md`, `BOT_API.md` (генерируется) | «Боты» |
 | `tests/*` | все (свои файлы с префиксом: `tests/world-*.mjs`, `tests/sim-*.mjs`, `tests/ai-*.mjs`, `tests/ui-*.mjs`) |
 
 Агенты работают одновременно в одном дереве. Правьте только свои файлы. Код всегда держите загружаемым (без синтаксических ошибок) — другие тестируют на живом дереве. Нужна правка чужого API — опишите её в итоговом отчёте, а у себя сделайте защитный код (`?.`, проверки).
@@ -188,3 +189,10 @@ getIcon(type, colorIndex, size) -> HTMLCanvasElement   // иконка для к
 ## ИИ (`js/ai/ai.js`)
 `export class AIController { constructor(game, playerId, difficulty); update(dt) }` — вызывается каждый тик, сам себя троттлит. Читает состояние только через публичные поля и видимость своей команды (бонусов к доходу нет ни на одной сложности, «видеть всё» тоже нельзя). Приказы — только через `game.issue`.
 Контроллер создаётся через `createAI(game, playerId, difficulty)` (`js/ai/factory.js`): для 'invincible' — `InvincibleAI` (`js/ai/invincible/`, наследник `AIController` со своими модулями экономики, укреплений, производства, технологий и армии; без бонусов к доходу), иначе `AIController`. Тестовая фора по доходу (`player.incomeMult`) задаётся только в `tests/ai-invincible.mjs`.
+
+## Пользовательские боты (`js/bots/`)
+Игрок `{ai: 'bot', bot: {name, code}}` в конфигурации `Game` получает `BotController` (`js/bots/runner.js`) через `createAI(game, pid, difficulty, playerCfg)`.
+Код бота компилируется `new Function` (глобальные объекты затенены) и получает только `BotAPI` (`js/bots/api.js`): свои сущности,
+видимые своей команде чужие, память о замеченных зданиях, справочник юнитов, помощники карты и приказы через `game.issue`.
+Полное описание для авторов ботов — `BOT_API.md` (генерируется `node tools/gen-bot-docs.mjs`). Меняя API, баланс в `data/units.js`
+или правила симуляции, обновите `tools/BOT_API.template.md` и перегенерируйте документацию.

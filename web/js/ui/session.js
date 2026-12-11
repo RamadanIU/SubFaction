@@ -66,6 +66,8 @@ export class Session {
     this.hud.update(performance.now(), true);
     if (this.game.players[this.game.localPlayer]) this.hud.toast('Бой начался. Стройте экстракторы на месторождениях!', 'info');
     else this.hud.toast('Наблюдение: нажмите на игрока в панели, чтобы смотреть его глазами', 'info');
+    // ошибки пользовательских ботов при загрузке (до подписки на notify)
+    for (const ai of this.game.ais || []) if (ai.isBot && ai.lastError) this.hud.toast(`Бот «${ai.name}» не запущен: ${ai.lastError}`, 'error');
   }
 
   bindGame() {

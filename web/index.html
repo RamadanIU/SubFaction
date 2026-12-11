@@ -54,6 +54,7 @@
       <nav class="main-nav">
         <button class="mbtn primary" data-action="quick"><span class="mb-ico">⚡</span><span class="mb-txt"><b>Быстрый бой</b><small>1 на 1 против ИИ · случайная карта</small></span></button>
         <button class="mbtn" data-go="skirmish"><span class="mb-ico">⚔</span><span class="mb-txt"><b>Схватка</b><small>Карта, соперники, команды, правила</small></span></button>
+        <button class="mbtn" data-go="bots"><span class="mb-ico">⌘</span><span class="mb-txt"><b>Боты</b><small>Свой ИИ: добавить код, документация для нейросети</small></span></button>
         <button class="mbtn" data-go="settings"><span class="mb-ico">⚙</span><span class="mb-txt"><b>Настройки</b><small>Звук, графика, управление</small></span></button>
         <button class="mbtn" data-go="howto"><span class="mb-ico">?</span><span class="mb-txt"><b>Как играть</b><small>Управление на ПК и сенсоре</small></span></button>
         <button class="mbtn" data-go="about"><span class="mb-ico">i</span><span class="mb-txt"><b>Об игре</b><small>Версия и авторы</small></span></button>
@@ -99,6 +100,48 @@
       </div>
     </div>
     <footer class="scr-foot"><span id="sk-error" class="err"></span><button class="mbtn primary slim" data-action="start-skirmish"><b>В бой</b></button></footer>
+  </section>
+
+  <!-- Боты -->
+  <section class="screen" data-screen="bots">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Боты</h2></header>
+    <div class="scr-body bots-layout">
+      <div class="glass panel bots-list-panel">
+        <h3>Установленные боты</h3>
+        <div id="bots-list" class="bots-list"></div>
+        <div class="upd-btns">
+          <button class="mbtn slim" data-action="bot-new">＋ Новый бот</button>
+          <label class="mbtn slim ghost file-btn">Загрузить .js<input type="file" id="bot-file" accept=".js,.txt,.mjs,text/javascript,text/plain" hidden></label>
+          <button class="mbtn slim ghost" data-action="bot-example">Добавить пример</button>
+        </div>
+      </div>
+      <div class="glass panel bots-doc-panel">
+        <h3>Как сделать бота</h3>
+        <ol class="bots-steps">
+          <li>Скачайте <b>документацию Bot API</b> — один файл со всеми правилами, формулами, юнитами, зданиями, экономикой и функциями.</li>
+          <li>Отдайте файл нейросети с просьбой: «Напиши сильного бота для Steel Front по этой документации».</li>
+          <li>Вставьте полученный код сюда (или загрузите .js) и сохраните.</li>
+          <li>В «Схватке» выберите для слота «Бот · имя» — против себя, других ИИ или ботов. Включите «Наблюдение», чтобы смотреть битву ботов.</li>
+        </ol>
+        <div class="upd-btns">
+          <a class="mbtn slim primary" href="BOT_API.md" download="SteelFront_BOT_API.md">⤓ Документация Bot API</a>
+          <a class="mbtn slim ghost" href="bots/example-bot.js" download="example-bot.js">⤓ Пример бота</a>
+        </div>
+      </div>
+      <div class="glass panel bots-editor" id="bot-editor" hidden>
+        <h3 id="bot-ed-title">Бот</h3>
+        <label class="field text"><span>Имя</span><input type="text" id="bot-name" maxlength="40" placeholder="Мой бот"></label>
+        <textarea id="bot-code" class="bot-code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Вставьте код бота: return { init(api) {...}, update(api) {...} };"></textarea>
+        <div id="bot-status" class="upd-status"></div>
+        <div class="upd-btns">
+          <button class="mbtn slim primary" data-action="bot-save">Сохранить</button>
+          <button class="mbtn slim ghost" data-action="bot-check">Проверить код</button>
+          <button class="mbtn slim ghost" data-action="bot-export">Скачать .js</button>
+          <button class="mbtn slim ghost" data-action="bot-delete">Удалить</button>
+          <button class="mbtn slim ghost" data-action="bot-close">Закрыть</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- Настройки -->
@@ -231,7 +274,7 @@
         <ul class="facts">
           <li>Наземные, воздушные и морские войска</li>
           <li>Экономика на месторождениях, улучшение заводов</li>
-          <li>ИИ четырёх уровней сложности</li>
+          <li>ИИ пяти уровней сложности и свои боты (Bot API)</li>
           <li>Туман войны, команды, разные условия победы</li>
         </ul>
         <p class="muted">Версия 0.2 · HTML5 Canvas · WebAudio</p>
