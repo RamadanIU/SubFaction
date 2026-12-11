@@ -17,7 +17,7 @@ const TYPES = {
   js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   html: 'text/html; charset=utf-8', json: 'application/json; charset=utf-8', webmanifest: 'application/manifest+json',
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
-  ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav',
+  ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', md: 'text/markdown; charset=utf-8', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav',
   woff2: 'font/woff2', woff: 'font/woff',
 };
 const typeOf = (p) => TYPES[(p.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
@@ -90,7 +90,7 @@ async function listFiles(cfg, sha) {
   const files = (j.tree || [])
     .filter((t) => t.type === 'blob' && t.path.startsWith(UPDATE_DIR))
     .map((t) => ({ full: t.path, path: t.path.slice(UPDATE_DIR.length), sha: t.sha, size: t.size || 0 }))
-    .filter((f) => !f.path.startsWith('tests/') && f.path !== 'sw.js' && !/\.md$/i.test(f.path));
+    .filter((f) => !f.path.startsWith('tests/') && f.path !== 'sw.js' && (!/\.md$/i.test(f.path) || f.path === 'BOT_API.md'));
   if (!files.some((f) => f.path === 'index.html') || !files.some((f) => f.path === 'js/main.js'))
     throw new Error(`В ветке нет игры (не найдены ${UPDATE_DIR}index.html и ${UPDATE_DIR}js/main.js).`);
   if (files.length > MAX_FILES) throw new Error('Слишком много файлов в обновлении.');

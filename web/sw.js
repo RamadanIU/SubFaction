@@ -2,7 +2,7 @@
 // Стратегия: HTML (навигация) — сначала сеть, при ошибке — кэш; остальное — кэш с фоновым обновлением
 // (stale-while-revalidate). Новые модули, добавленные другими частями игры, кэшируются при первой загрузке.
 // Версия из GitHub (Настройки → Обновление, js/ui/updater.js) лежит в кэше GH_CACHE и отдаётся раньше всего.
-const VERSION = 'sf-v3';
+const VERSION = 'sf-v4';
 const CACHE = 'steelfront-' + VERSION;
 const GH_CACHE = 'sfgh-live'; // не начинается с 'steelfront-' — переживает смену версии SW
 let ghOn = null;              // Promise<boolean>: есть ли установленная версия из GitHub
@@ -19,7 +19,8 @@ const PRECACHE = [
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'js/ai/ai.js', 'js/ai/defense.js', 'js/ai/economy.js', 'js/ai/intel.js', 'js/ai/military.js', 'js/ai/naval.js',
   'js/ai/planner.js', 'js/ai/production.js', 'js/ai/profiles.js', 'js/ai/scouting.js', 'js/ai/strategic.js',
-  'js/ai/tech.js', 'js/ai/util.js', 'js/audio/audio.js', 'js/audio/music.js', 'js/core/constants.js',
+  'js/ai/tech.js', 'js/ai/util.js', 'js/ai/factory.js', 'js/bots/api.js', 'js/bots/runner.js', 'js/bots/store.js',
+  'bots/example-bot.js', 'BOT_API.md', 'js/audio/audio.js', 'js/audio/music.js', 'js/core/constants.js',
   'js/core/game.js', 'js/core/util.js', 'js/core/version.js', 'js/data/units.js', 'js/main.js', 'js/render/camera.js',
   'js/render/effects.js', 'js/render/renderer.js', 'js/render/sprites.js', 'js/sim/combat.js', 'js/sim/common.js',
   'js/sim/construction.js', 'js/sim/damage.js', 'js/sim/economy.js', 'js/sim/index.js', 'js/sim/movement.js',

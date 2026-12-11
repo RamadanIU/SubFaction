@@ -15,7 +15,7 @@ export class Game {
   /**
    * cfg = {
    *   mapId: string, seed?: number,
-   *   players: [{ name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal'|'invincible' }],
+   *   players: [{ name, team?, colorIndex?, ai?: null|'easy'|'normal'|'hard'|'brutal'|'invincible'|'bot', bot?: {name, code} }],
    *   startCredits?, unitCap?, fog?, victory?, localPlayer?: number (по умолчанию 0)
    * }
    */
@@ -66,7 +66,7 @@ export class Game {
     this.rebuildSpatial();
     this.fog.update(this);
 
-    this.ais = this.players.filter((p) => p.isAI).map((p) => createAI(this, p.id, p.difficulty));
+    this.ais = this.players.filter((p) => p.isAI).map((p) => createAI(this, p.id, p.difficulty, this.cfg.players[p.id]));
   }
 
   // ---- События ----

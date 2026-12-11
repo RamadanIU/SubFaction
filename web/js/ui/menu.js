@@ -9,6 +9,8 @@ import { mapBaseCanvas } from './minimap.js';
 import { fmtTime, fmtNum } from './unitInfo.js';
 import { Report } from './report.js';
 import * as Upd from './updater.js';
+import { listBots, getBot, saveBot, deleteBot } from '../bots/store.js';
+import { validateBot } from '../bots/runner.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -25,6 +27,8 @@ const SLOT_TYPES = [
 ];
 const SIZE_NAMES = { S: 'Малая', M: 'Средняя', L: 'Большая', XL: 'Огромная' };
 const THEME_NAMES = { temperate: 'Умеренный', desert: 'Пустыня', arctic: 'Арктика', islands: 'Острова', archipelago: 'Архипелаг', volcanic: 'Вулкан', canyon: 'Каньон', lakes: 'Озёра', river: 'Река', continental: 'Континент', coast: 'Побережье', swamp: 'Болото' };
+const botLabel = (id) => getBot(id)?.name || 'бот';
+const slotName = (type) => (type.startsWith('bot:') ? `Бот «${botLabel(type.slice(4))}»` : null);
 const DIFF_NAMES = { easy: 'лёгкий', normal: 'средний', hard: 'сложный', brutal: 'безумный', invincible: 'непобедимый' };
 
 export class App {
@@ -40,6 +44,7 @@ export class App {
     this.bindMenu();
     this.bindSettings();
     this.bindUpdater();
+    this.bindBots();
     this.initSkirmish();
     this.bindOverlay();
     this.bindPWA();
@@ -74,6 +79,7 @@ export class App {
   show(name) {
     $$('#menu .screen').forEach((s) => s.classList.toggle('active', s.dataset.screen === name));
     if (name === 'skirmish') this.renderSkirmish();
+    if (name === 'bots') this.renderBots();
     if (name === 'settings') { this.syncSettingsForm(); this.syncUpdater(); }
   }
   go(name) { this.stack.push(name); this.show(name); }
@@ -101,6 +107,13 @@ export class App {
       case 'confirm-no': this.popOverlay(); break;
       case 'quit-now': this.quitToMenu(); break;
       case 'restart': { const cfg = this.lastCfg; this.quitToMenu(); if (cfg) this.startGame(cfg); break; }
+      case 'bot-new': this.openBotEditor(null); break;
+      case 'bot-example': this.addExampleBot(); break;
+      case 'bot-save': this.saveBotEditor(); break;
+      case 'bot-check': this.checkBotEditor(); break;
+      case 'bot-export': this.exportBotEditor(); break;
+      case 'bot-delete': this.deleteBotEditor(); break;
+      case 'bot-close': $('#bot-editor').hidden = true; this.botEditId = null; this.renderBots(); break;
       case 'watch': this.closeOverlay(); if (this.session) this.session.spectating = true; break;
       default: break;
     }
@@ -254,6 +267,8 @@ export class App {
     let hum = slots.findIndex((s) => s.type === 'human');
     if (hum < 0) slots[0].type = 'human';
     slots.forEach((s, i) => { if (s.type === 'human' && i !== (hum < 0 ? 0 : hum)) s.type = 'normal'; });
+    // бот удалён — слот становится обычным ИИ
+    slots.forEach((s) => { if (s.type?.startsWith('bot:') && !getBot(s.type.slice(4))) s.type = 'normal'; });
     sk.slots = slots;
     // наблюдение: «Вы» не участвует — все места у ИИ
     if (sk.spectate) slots.forEach((s) => { if (s.type === 'human') s.type = 'normal'; });
@@ -291,8 +306,10 @@ export class App {
     sk.slots.forEach((s, i) => {
       const row = document.createElement('div');
       row.className = 'slot' + (s.type === 'closed' ? ' closed' : '');
-      const types = SLOT_TYPES.filter((t) => (t.v !== 'closed' || i > 0) && !(sk.spectate && t.v === 'human'))
-        .map((t) => `<option value="${t.v}" ${t.v === s.type ? 'selected' : ''}>${t.t}</option>`).join('');
+      const botTypes = listBots().map((b) => ({ v: 'bot:' + b.id, t: 'Бот · ' + b.name }));
+      const allTypes = [...SLOT_TYPES.slice(0, -1), ...botTypes, SLOT_TYPES[SLOT_TYPES.length - 1]];
+      const types = allTypes.filter((t) => (t.v !== 'closed' || i > 0) && !(sk.spectate && t.v === 'human'))
+        .map((t) => `<option value="${t.v}" ${t.v === s.type ? 'selected' : ''}>${esc(t.t)}</option>`).join('');
       const short = innerWidth < 600;
       const teams = Array.from({ length: Math.max(2, sk.count) }, (_, k) => `<option value="${k}" ${k === s.team ? 'selected' : ''}>${short ? 'К' : 'Команда '}${k + 1}</option>`).join('');
       row.innerHTML = `<span class="num">${i + 1}</span><select class="type" aria-label="Игрок ${i + 1}">${types}</select>
@@ -376,20 +393,27 @@ export class App {
     if (new Set(active.map((s) => s.team)).size < 2) return { error: 'Нужны хотя бы две разные команды' };
     if (sk.spectate) {
       // битва ИИ: локального игрока нет (localPlayer = -1), камера — наблюдатель
-      const players = active.map((s, k) => ({ name: `ИИ ${k + 1} · ${DIFF_NAMES[s.type] || s.type}`, team: s.team, colorIndex: s.color, ai: s.type === 'human' ? 'normal' : s.type }));
+      const players = active.map((s, k) => this.slotPlayer(s, slotName(s.type) ? `${k + 1} · ${slotName(s.type)}` : `ИИ ${k + 1} · ${DIFF_NAMES[s.type] || s.type}`));
       return { mapId: sk.mapId, players, localPlayer: -1, spectator: true, startCredits: sk.credits, unitCap: sk.cap, fog: sk.fog, victory: sk.victory };
     }
     const human = active.find((s) => s.type === 'human');
     if (!human) return { error: 'Нужен слот «Вы»' };
     // «Вы» — первым (localPlayer = 0), стартовые позиции сохраняем порядком
-    const players = active.map((s) => ({
-      name: s.type === 'human' ? 'Вы' : `ИИ (${DIFF_NAMES[s.type] || s.type})`,
-      team: s.team, colorIndex: s.color, ai: s.type === 'human' ? null : s.type,
-    }));
+    const players = active.map((s) => this.slotPlayer(s, s.type === 'human' ? 'Вы' : (slotName(s.type) || `ИИ (${DIFF_NAMES[s.type] || s.type})`)));
     return {
       mapId: sk.mapId, players, localPlayer: active.indexOf(human),
       startCredits: sk.credits, unitCap: sk.cap, fog: sk.fog, victory: sk.victory,
     };
+  }
+  /** Запись игрока для Game из слота схватки (бот — с кодом из хранилища). */
+  slotPlayer(s, name) {
+    const p = { name, team: s.team, colorIndex: s.color, ai: s.type === 'human' ? null : s.type };
+    if (s.type.startsWith('bot:')) {
+      const b = getBot(s.type.slice(4));
+      if (b) { p.ai = 'bot'; p.bot = { id: b.id, name: b.name, code: b.code }; } else p.ai = 'normal';
+    }
+    if (this.sk.spectate && s.type === 'human') p.ai = 'normal';
+    return p;
   }
   startSkirmish() {
     const cfg = this.buildConfig();
@@ -408,6 +432,101 @@ export class App {
       players: [{ name: 'Вы', team: 0, colorIndex: 0, ai: null }, { name: 'ИИ (средний)', team: 1, colorIndex: c2, ai: 'normal' }],
       startCredits: DEFAULTS.startCredits, unitCap: DEFAULTS.unitCap, fog: true, victory: 'buildings',
     });
+  }
+
+  // ---------------------------------------------------------------- боты
+  bindBots() {
+    this.botEditId = null;
+    $('#bot-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const code = await f.text();
+        this.openBotEditor(null, { name: f.name.replace(/\.(m?js|txt)$/i, ''), code });
+        this.checkBotEditor(true);
+      } catch (err) { this.botStatus('Не удалось прочитать файл: ' + (err?.message || err), 'err'); }
+    });
+  }
+  renderBots() {
+    const box = $('#bots-list');
+    const bots = listBots();
+    box.innerHTML = bots.length ? '' : '<div class="empty">Пока нет ботов. Добавьте пример или вставьте код от нейросети.</div>';
+    for (const b of bots) {
+      const v = validateBot(b.code);
+      const row = document.createElement('div');
+      row.className = 'bot-item' + (b.id === this.botEditId ? ' sel' : '');
+      row.innerHTML = `<div><b>${esc(b.name)}</b><small>${(b.code.length / 1024).toFixed(1)} КБ · ${new Date(b.updated || b.created).toLocaleString('ru-RU')}${v.ok ? '' : ' · <span class="bad">ошибка в коде</span>'}</small></div><span>›</span>`;
+      row.addEventListener('click', () => { this.audio.ui('click'); this.openBotEditor(b.id); });
+      box.appendChild(row);
+    }
+  }
+  openBotEditor(id, preset = null) {
+    const b = id ? getBot(id) : null;
+    this.botEditId = b ? b.id : null;
+    $('#bot-editor').hidden = false;
+    $('#bot-ed-title').textContent = b ? 'Редактирование бота' : 'Новый бот';
+    $('#bot-name').value = preset?.name ?? b?.name ?? '';
+    $('#bot-code').value = preset?.code ?? b?.code ?? '';
+    $('[data-action="bot-delete"]').hidden = !b;
+    this.botStatus('');
+    this.renderBots();
+    $('#bot-editor').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+  botStatus(text, cls = '') { const el = $('#bot-status'); el.textContent = text; el.className = 'upd-status' + (cls ? ' ' + cls : ''); }
+  checkBotEditor(fillName = false) {
+    const v = validateBot($('#bot-code').value);
+    if (v.ok) {
+      if ((fillName || !$('#bot-name').value.trim()) && v.name) $('#bot-name').value = v.name;
+      this.botStatus(`Код в порядке: init ${v.hasInit ? '✓' : '—'}, update ✓, onEvent ${v.hasOnEvent ? '✓' : '—'}`, 'ok');
+    } else this.botStatus('Ошибка: ' + v.error, 'err');
+    return v;
+  }
+  saveBotEditor() {
+    const code = $('#bot-code').value;
+    const v = validateBot(code);
+    let name = $('#bot-name').value.trim() || v.name || 'Бот';
+    try {
+      const rec = saveBot({ id: this.botEditId, name, code });
+      this.botEditId = rec.id;
+      $('#bot-name').value = rec.name;
+      $('[data-action="bot-delete"]').hidden = false;
+      $('#bot-ed-title').textContent = 'Редактирование бота';
+      this.botStatus(v.ok ? 'Сохранено. Выберите «Бот · ' + rec.name + '» в слоте схватки.' : 'Сохранено, но в коде ошибка: ' + v.error, v.ok ? 'ok' : 'err');
+      this.renderBots();
+    } catch (err) { this.botStatus(err?.message || String(err), 'err'); }
+  }
+  exportBotEditor() {
+    const name = ($('#bot-name').value.trim() || 'bot').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+    const blob = new Blob([$('#bot-code').value], { type: 'text/javascript' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name + '.js';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  deleteBotEditor() {
+    const id = this.botEditId;
+    if (!id) return;
+    this.confirm('Удалить бота?', `«${getBot(id)?.name || ''}» будет удалён из браузера.`, () => {
+      deleteBot(id);
+      this.botEditId = null;
+      $('#bot-editor').hidden = true;
+      this.renderBots();
+    });
+  }
+  async addExampleBot() {
+    try {
+      const r = await fetch('bots/example-bot.js', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const code = await r.text();
+      const v = validateBot(code);
+      const rec = saveBot({ name: v.name || 'Пример', code });
+      this.openBotEditor(rec.id);
+      this.botStatus('Пример добавлен.', 'ok');
+    } catch (err) {
+      this.openBotEditor(null);
+      this.botStatus('Не удалось загрузить пример: ' + (err?.message || err), 'err');
+    }
   }
 
   // ---------------------------------------------------------------- игра

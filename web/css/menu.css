@@ -42,6 +42,7 @@ body.in-game .menu-root { display: none; }
 .main-nav .mbtn:nth-child(3) { animation-delay: .39s; }
 .main-nav .mbtn:nth-child(4) { animation-delay: .46s; }
 .main-nav .mbtn:nth-child(5) { animation-delay: .53s; }
+.main-nav .mbtn:nth-child(6) { animation-delay: .6s; }
 .main-nav .mbtn:not(.primary) { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); background-color: rgba(16,24,36,.5); }
 .corner-tools { position: absolute; top: calc(1rem + var(--sat)); right: calc(1rem + var(--sar)); display: flex; gap: .5rem; }
 .version { position: absolute; bottom: calc(.6rem + var(--sab)); right: calc(1rem + var(--sar)); color: rgba(160,180,205,.5); font-size: .75rem; letter-spacing: .05em; }
@@ -341,3 +342,23 @@ body.touch .field.text input { min-height: var(--tap); }
 .upd-btns { display: flex; flex-wrap: wrap; gap: .5rem; }
 .upd-btns .mbtn { flex: 1 1 auto; }
 .upd-panel.busy .upd-btns .mbtn { opacity: .55; pointer-events: none; }
+
+/* ---- Боты ---- */
+.bots-layout { display: grid; gap: .9rem; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); align-items: start; }
+.bots-layout > * { min-width: 0; }
+.bots-editor { grid-column: 1 / -1; }
+.bots-list { display: flex; flex-direction: column; gap: .45rem; margin-bottom: .8rem; }
+.bots-list .empty { color: var(--muted); font-size: .9rem; }
+.bot-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; padding: .5rem .7rem; border-radius: 12px; background: rgba(255,255,255,.04); cursor: pointer; }
+.bot-item:hover, .bot-item.sel { background: rgba(255,255,255,.09); }
+.bot-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-item small { color: var(--muted); font-size: .75rem; }
+.bot-item .bad { color: #ff9c9c; }
+.bots-steps { margin: 0 0 .9rem; padding-left: 1.2rem; line-height: 1.45; color: #c9d4e3; font-size: .92rem; }
+.bots-steps li { margin-bottom: .35rem; }
+.bot-code { display: block; width: 100%; min-height: 320px; height: 46vh; resize: vertical; margin-top: .6rem; padding: .7rem .8rem; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: rgba(6,9,15,.75); color: #dfe8f3; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; }
+.bot-code:focus { outline: none; border-color: var(--accent); }
+.file-btn { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+a.mbtn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 760px) { .bots-layout { grid-template-columns: 1fr; } }
