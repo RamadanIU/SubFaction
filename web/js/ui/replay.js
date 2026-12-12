@@ -276,6 +276,7 @@ export async function loadLastReplay() {
 
 // ---------------------------------------------------------------- файл реплея (.sfreplay)
 // Формат: «SFRP», u16 версия, u16 флаги, u32 длина JSON, JSON {header, nukes, lens}, затем массивы ARRAYS подряд
+// и, если lens.ovPng есть, PNG-миниатюра карты (запасная подложка, когда карту не удаётся пересоздать по сиду)
 // (каждый с 4-байтного выравнивания). Весь файл сжимается gzip, если браузер умеет (CompressionStream).
 export const REPLAY_EXT = '.sfreplay';
 const MAGIC = [0x53, 0x46, 0x52, 0x50]; // SFRP
@@ -286,12 +287,14 @@ const CTORS = { fTick: Uint32Array, fOff: Uint32Array, fCnt: Uint32Array, hOff: 
 const pad4 = (n) => (n + 3) & ~3;
 
 /** Упаковать реплей в байты файла (без сжатия). */
-export function encodeReplay(data) {
+export function encodeReplay(data, ovPng = null) {
   const lens = {};
   for (const k of ARRAYS) lens[k] = data[k].length;
+  if (ovPng?.length) lens.ovPng = ovPng.length;
   const json = new TextEncoder().encode(JSON.stringify({ header: data.header, nukes: data.nukes || [], lens }));
   let size = 12 + pad4(json.length);
   for (const k of ARRAYS) size += pad4(data[k].byteLength);
+  if (ovPng?.length) size += pad4(ovPng.length);
   const out = new Uint8Array(size), dv = new DataView(out.buffer);
   out.set(MAGIC, 0);
   dv.setUint16(4, REPLAY_VERSION, true); dv.setUint16(6, 0, true); dv.setUint32(8, json.length, true);
@@ -302,6 +305,7 @@ export function encodeReplay(data) {
     out.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), off);
     off += pad4(a.byteLength);
   }
+  if (ovPng?.length) out.set(ovPng, off); // миниатюра карты (PNG) — на случай, если карту не удастся пересоздать
   return out;
 }
 
@@ -350,6 +354,14 @@ export function decodeReplay(bytes) {
     out[k] = new C(bytes.slice(off, off + nb).buffer);
     off += pad4(nb);
   }
+  out.overviewPng = null;
+  if (lens.ovPng !== undefined) {
+    const n = lens.ovPng;
+    if (!isNum(n, 0, MAX_PNG) || (n | 0) !== n) fail('Файл реплея повреждён (миниатюра)');
+    if (off + n > bytes.length) fail('Файл реплея обрезан');
+    const png = bytes.slice(off, off + n);
+    if (PNG_SIG.every((b, i) => png[i] === b)) out.overviewPng = png; // не PNG — просто без миниатюры
+  }
   // согласованность снимков, клеток боёв и событий
   const F = out.fTick.length;
   if (!F) fail('В реплее нет ни одного снимка');
@@ -385,9 +397,26 @@ async function readCapped(stream, cap) {
   return out;
 }
 
-/** Реплей → Blob файла (.sfreplay), сжатый gzip, если браузер умеет. */
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const MAX_PNG = 8 * 1024 * 1024;
+/** Миниатюра карты (canvas или ImageBitmap) → байты PNG или null. */
+async function overviewPng(ov) {
+  if (!ov) return null;
+  try {
+    let cv = ov;
+    if (!cv.toBlob && !cv.convertToBlob) { // ImageBitmap из IndexedDB — перерисовать в canvas
+      cv = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(ov.width, ov.height) : Object.assign(document.createElement('canvas'), { width: ov.width, height: ov.height });
+      cv.getContext('2d').drawImage(ov, 0, 0);
+    }
+    const blob = await canvasBlob(cv);
+    if (!blob || blob.size > MAX_PNG) return null;
+    return new Uint8Array(await blob.arrayBuffer());
+  } catch { return null; }
+}
+
+/** Реплей → Blob файла (.sfreplay), сжатый gzip, если браузер умеет. Миниатюра карты кладётся в файл. */
 export async function replayToBlob(data) {
-  const raw = encodeReplay(data);
+  const raw = encodeReplay(data, await overviewPng(data.overview));
   if (typeof CompressionStream === 'function') {
     try {
       const gz = await readCapped(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip')), MAX_FILE);
@@ -408,7 +437,12 @@ export async function replayFromBlob(blob) {
     try { bytes = await readCapped(blob.stream().pipeThrough(new DecompressionStream('gzip')), MAX_FILE); }
     catch (err) { fail(/слишком/.test(err?.message) ? err.message : 'Файл реплея повреждён'); }
   } else bytes = new Uint8Array(await blob.arrayBuffer());
-  return decodeReplay(bytes);
+  const out = decodeReplay(bytes);
+  if (out.overviewPng && typeof createImageBitmap === 'function') {
+    try { out.overview = await createImageBitmap(new Blob([out.overviewPng], { type: 'image/png' })); } catch { out.overview = null; }
+  }
+  delete out.overviewPng;
+  return out;
 }
 
 /** Имя файла: steelfront-<карта>-<дата>.<ext> */
