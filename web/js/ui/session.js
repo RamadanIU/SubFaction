@@ -12,6 +12,7 @@ import { Minimap } from './minimap.js';
 import { settings, qualityDpr, vibrate } from './settings.js';
 import { clearIconCache } from './unitInfo.js';
 import { StatsRecorder } from './stats.js';
+import { ReplayRecorder } from './replay.js';
 import * as Sim from '../sim/index.js';
 
 export const SPEEDS = [0.5, 1, 1.5, 2];
@@ -27,6 +28,9 @@ export class Session {
     this.game = new Game(cfg);
     this.game.quality = settings.quality; // подсказка симуляции/эффектам (кол-во частиц)
     this.stats = new StatsRecorder(this.game).attach();
+    // реплей: компактные снимки раз в 0.5 с игрового времени (см. replay.js)
+    try { this.replay = new ReplayRecorder(this.game, { overview: () => this.minimap?.base || this.renderer?.terrain?.getMinimapCanvas?.() }).attach(); }
+    catch (err) { console.warn('[replay]', err); this.replay = null; }
     this.spectatorMode = !this.game.players[this.game.localPlayer]; // битва ИИ: игрок только наблюдает
     this.viewTeam = this.spectatorMode ? null : this.game.players[this.game.localPlayer].team;
     document.body.classList.toggle('spectator', this.spectatorMode);
@@ -159,6 +163,7 @@ export class Session {
       const maxSteps = this.spectatorMode ? 24 : 8;
       while (this.acc >= DT && steps < maxSteps) {
         try { g.step(); } catch (err) { this.reportError(err); }
+        this.replay?.onStep();
         this.acc -= DT; steps++;
       }
       if (steps >= maxSteps) this.acc = 0; // не догоняем бесконечно
@@ -288,6 +293,7 @@ export class Session {
     this.minimap.detach();
     this.hud.destroy();
     this.stats?.detach();
+    this.replay?.detach();
     for (const f of this._offs) f();
     this.detachAudio?.();
     document.body.classList.remove('paused', 'mode-on', 'cur-cross', 'cur-place', 'cur-grab', 'spectator', 'no-sel', 'dock-collapsed', 'mode-nuke', 'strategic-view');

@@ -381,3 +381,45 @@ body.strategic-view #toasts { top: calc(52px + var(--sat)); }
 body.lay-port.strategic-view #strat-hint small { display: none; }
 body.lay-port.strategic-view #mode-banner { bottom: calc(12px + var(--sab)); }
 body.lay-land.strategic-view #toasts, body.lay-land.strategic-view #mode-banner { left: 50%; transform: translateX(-50%); }
+
+/* ---------- реплей ---------- */
+body.in-replay .menu-root { display: none; }
+body.in-replay #menu-bg { opacity: 0; pointer-events: none; }
+body.in-replay #game { visibility: visible; }
+#replay-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+#replay-ui > * { pointer-events: auto; position: absolute; }
+#replay-ui .glass { border-radius: 999px; }
+.rp-top {
+  top: calc(8px + var(--sat)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: .8rem; padding: 4px 4px 4px 14px; white-space: nowrap; max-width: calc(100vw - 16px);
+}
+.rp-title { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.rp-title b { font-size: .9rem; color: var(--accent2); }
+.rp-title small { color: var(--muted); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; max-width: 9rem; }
+.rp-clock { font-variant-numeric: tabular-nums; }
+.rp-clock b { font-size: 1.02rem; }
+.rp-clock small { color: var(--muted); margin-left: .25rem; }
+.rp-speeds { display: flex; gap: 2px; }
+#replay-ui .hb { border-radius: 999px; min-width: 40px; min-height: 36px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rp-speeds .hb.active { background: var(--accent); color: #111; border-color: transparent; }
+.rp-players {
+  top: calc(60px + var(--sat)); left: calc(8px + var(--sal)); border-radius: 12px !important;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; font-size: .78rem; max-height: 40vh; overflow: hidden;
+}
+.rp-pl { display: flex; align-items: center; gap: .45rem; }
+.rp-pl i { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.rp-pl span { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-pl b { margin-left: auto; padding-left: .6rem; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.rp-pl.out { opacity: .45; }
+.rp-pl.out span { text-decoration: line-through; }
+.rp-bottom {
+  bottom: calc(8px + var(--sab)); left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 16px));
+  display: flex; align-items: center; gap: .7rem; padding: 4px 16px 4px 4px;
+}
+.rp-bottom input[type=range] { flex: 1; min-width: 0; }
+@media (max-width: 560px) {
+  .rp-title { display: none; }
+  .rp-top { gap: .5rem; padding-left: 10px; }
+  .rp-players { font-size: .7rem; padding: 4px 8px; }
+  .rp-pl span { max-width: 5.5rem; }
+}
