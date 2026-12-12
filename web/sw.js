@@ -2,7 +2,7 @@
 // Стратегия: HTML (навигация) — сначала сеть, при ошибке — кэш; остальное — кэш с фоновым обновлением
 // (stale-while-revalidate). Новые модули, добавленные другими частями игры, кэшируются при первой загрузке.
 // Версия из GitHub (Настройки → Обновление, js/ui/updater.js) лежит в кэше GH_CACHE и отдаётся раньше всего.
-const VERSION = 'sf-v4';
+const VERSION = 'sf-v5';
 const CACHE = 'steelfront-' + VERSION;
 const GH_CACHE = 'sfgh-live'; // не начинается с 'steelfront-' — переживает смену версии SW
 let ghOn = null;              // Promise<boolean>: есть ли установленная версия из GitHub
@@ -26,7 +26,8 @@ const PRECACHE = [
   'js/sim/construction.js', 'js/sim/damage.js', 'js/sim/economy.js', 'js/sim/index.js', 'js/sim/movement.js',
   'js/sim/orders.js', 'js/sim/production.js', 'js/sim/projectiles.js', 'js/sim/strategic.js', 'js/sim/transport.js',
   'js/ui/charts.js', 'js/ui/controller.js', 'js/ui/hud.js', 'js/ui/icons.js', 'js/ui/input.js', 'js/ui/mapIcons.js',
-  'js/ui/menu.js', 'js/ui/menuBg.js', 'js/ui/minimap.js', 'js/ui/report.js', 'js/ui/session.js', 'js/ui/settings.js',
+  'js/ui/menu.js', 'js/ui/menuBg.js', 'js/ui/minimap.js', 'js/ui/report.js', 'js/ui/replay.js', 'js/ui/replayPlayer.js',
+  'js/ui/session.js', 'js/ui/settings.js',
   'js/ui/stats.js', 'js/ui/unitInfo.js', 'js/ui/updater.js', 'js/world/fog.js', 'js/world/map.js',
   'js/world/mapgen.js', 'js/world/maps.js', 'js/world/noise.js', 'js/world/pathfinding.js',
   'js/world/terrainRender.js',

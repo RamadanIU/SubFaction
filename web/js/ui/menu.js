@@ -8,6 +8,8 @@ import { Session } from './session.js';
 import { mapBaseCanvas } from './minimap.js';
 import { fmtTime, fmtNum } from './unitInfo.js';
 import { Report } from './report.js';
+import { saveLastReplay, loadLastReplay, lastReplayInfo } from './replay.js';
+import { ReplayPlayer } from './replayPlayer.js';
 import * as Upd from './updater.js';
 import { listBots, getBot, saveBot, deleteBot } from '../bots/store.js';
 import { validateBot } from '../bots/runner.js';
@@ -49,9 +51,10 @@ export class App {
     this.bindOverlay();
     this.bindPWA();
     this.applyUiSettings();
+    this.refreshReplayButton();
     onSettings(() => this.applyUiSettings());
     addEventListener('keydown', (e) => {
-      if (this.session) return;
+      if (this.session || this.replayPlayer) return;
       if (e.code === 'Escape' && this.stack.length > 1) { e.preventDefault(); this.back(); }
     });
     this.audio.setMusicMood('menu');
@@ -115,6 +118,8 @@ export class App {
       case 'bot-delete': this.deleteBotEditor(); break;
       case 'bot-close': $('#bot-editor').hidden = true; this.botEditId = null; this.renderBots(); break;
       case 'watch': this.closeOverlay(); if (this.session) this.session.spectating = true; break;
+      case 'replay': this.replayFromSession(); break;
+      case 'replay-last': this.replayLast(); break;
       default: break;
     }
   }
@@ -551,6 +556,7 @@ export class App {
     this.maybeRotateHint();
   }
   quitToMenu() {
+    this.keepReplay(this.session, 20);
     this.ovStack = [];
     $('#overlay').hidden = true;
     $$('.ov-card').forEach((c) => c.classList.remove('active'));
@@ -651,9 +657,75 @@ export class App {
       $('#end-report').textContent = 'Не удалось построить отчёт: ' + (err?.message || err);
     }
     $('#btn-watch').hidden = g.over;
+    $('#btn-replay').hidden = !(session.replay && session.replay.nFrames > 2);
+    this.keepReplay(session, 0);
     this.ovStack = ['end'];
     this.showOverlay('end');
     if (!spectator) this.audio.ui(win ? 'win' : 'lose');
+  }
+
+  // ---------------------------------------------------------------- реплей
+  /** Запомнить реплей боя (в памяти и в IndexedDB как «последний бой»), если бой длился дольше minSec. */
+  keepReplay(session, minSec = 0) {
+    const rec = session?.replay;
+    if (!rec || rec.nFrames < 3 || session.game.time < minSec) return null;
+    if (rec._keptTick === session.game.tick && this.lastReplay) return this.lastReplay;
+    let data;
+    try { data = rec.data(); } catch (err) { console.warn('[replay]', err); return null; }
+    rec._keptTick = session.game.tick;
+    this.lastReplay = data;
+    saveLastReplay(data).then(() => this.refreshReplayButton()).catch((err) => { console.warn('[replay save]', err); this.refreshReplayButton(); });
+    return data;
+  }
+  async refreshReplayButton() {
+    const btn = $('#btn-replay-last');
+    if (!btn) return;
+    let info = null;
+    try { info = await lastReplayInfo(); } catch { info = null; }
+    if (!info && this.lastReplay) {
+      const h = this.lastReplay.header;
+      info = { mapName: h.mapName, seconds: h.endTick / 30 };
+    }
+    btn.hidden = !info;
+    if (info) $('#replay-last-sub').textContent = `Последний бой · ${info.mapName || 'карта'} · ${fmtTime(info.seconds)} · ×4`;
+  }
+  replayFromSession() {
+    const data = this.keepReplay(this.session, 0) || this.lastReplay;
+    if (!data) return;
+    this.quitToMenu();
+    this.playReplay(data);
+  }
+  async replayLast() {
+    let data = this.lastReplay;
+    if (!data) {
+      try { data = await loadLastReplay(); } catch (err) { console.warn('[replay load]', err); data = null; }
+    }
+    if (!data) { this.bootError('Реплей не найден.'); this.refreshReplayButton(); return; }
+    this.playReplay(data);
+  }
+  playReplay(data) {
+    if (this.replayPlayer || this.session) return;
+    try {
+      this.bg.stop();
+      document.body.classList.remove('in-menu');
+      this.replayPlayer = new ReplayPlayer(this, data, { onExit: () => this.closeReplay() });
+      window.__replay = this.replayPlayer;
+      this.replayPlayer.start();
+    } catch (err) {
+      console.error('[replay]', err);
+      this.replayPlayer?.destroy?.();
+      this.closeReplay();
+      this.bootError('Не удалось открыть реплей: ' + (err?.message || err));
+    }
+  }
+  closeReplay() {
+    this.replayPlayer = null; window.__replay = null;
+    document.body.classList.add('in-menu');
+    this.stack = ['main'];
+    this.show('main');
+    this.bg.resize();
+    this.bg.start();
+    this.refreshReplayButton();
   }
 
   // ---------------------------------------------------------------- PWA, экран
