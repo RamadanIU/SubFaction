@@ -171,7 +171,7 @@ export class ReplayPlayer {
   }
 
   icon(typeIdx, owner) {
-    const key = typeIdx * 64 + owner;
+    const key = typeIdx * 256 + owner;
     let ic = this.icons.get(key);
     if (!ic) {
       const def = this.defs[typeIdx];

@@ -129,7 +129,7 @@ export class ReplayRecorder {
       this.rId[j] = e.id;
       this.rX[j] = q16(e.x); this.rY[j] = q16(e.y);
       this.rType[j] = TYPE_INDEX.get(e.type) ?? 0;
-      this.rOwner[j] = Math.max(0, e.owner) & 255;
+      this.rOwner[j] = e.owner >= 0 && e.owner < 255 ? e.owner : 255;   // 255 — без владельца
       const hp = (e.hp || 0) / (d.hp || 1);
       this.rHp[j] = hp >= 1 ? 255 : hp <= 0 ? 0 : (hp * 255) | 0;
       this.rFlags[j] = (d.isBuilding ? F_BUILDING : 0) | (d.layer === 'air' || d.move === 'air' ? F_AIR : 0) | ((e.built ?? 1) < 1 ? F_BUILDING_UP : 0);
