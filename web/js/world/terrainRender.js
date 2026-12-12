@@ -819,4 +819,11 @@ export class TerrainRenderer {
 
   /** Canvas с картой местности для миникарты (~640px по большей стороне). */
   getMinimapCanvas() { return this.overview; }
+  /** Вся карта одной картинкой в масштабе pxPerWorld (экранных пикселей на мировой px), не больше maxSide px по стороне.
+   *  Для реплея: подложка под размер экрана, рисуется один раз. */
+  renderImage(pxPerWorld, maxSide = 2048) {
+    const m = this.map;
+    const k = Math.min(pxPerWorld, maxSide / Math.max(m.width, m.height));
+    return this._renderRegion(0, 0, m.width, m.height, 1 / Math.max(0.01, k), true);
+  }
 }

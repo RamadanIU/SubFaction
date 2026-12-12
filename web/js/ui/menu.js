@@ -8,7 +8,9 @@ import { Session } from './session.js';
 import { mapBaseCanvas } from './minimap.js';
 import { fmtTime, fmtNum } from './unitInfo.js';
 import { Report } from './report.js';
-import { saveLastReplay, loadLastReplay, lastReplayInfo } from './replay.js';
+import { saveLastReplay, loadLastReplay, lastReplayInfo, replayToBlob, replayFromBlob, exportName, REPLAY_EXT } from './replay.js';
+import { downloadBlob, statsData, statsCsv } from './exports.js';
+import { APP_VERSION } from '../core/version.js';
 import { ReplayPlayer } from './replayPlayer.js';
 import * as Upd from './updater.js';
 import { listBots, getBot, saveBot, deleteBot } from '../bots/store.js';
@@ -52,6 +54,7 @@ export class App {
     this.bindPWA();
     this.applyUiSettings();
     this.refreshReplayButton();
+    $('#replay-file')?.addEventListener('change', (e) => this.openReplayFile(e.target.files?.[0]));
     onSettings(() => this.applyUiSettings());
     addEventListener('keydown', (e) => {
       if (this.session || this.replayPlayer) return;
@@ -120,6 +123,8 @@ export class App {
       case 'watch': this.closeOverlay(); if (this.session) this.session.spectating = true; break;
       case 'replay': this.replayFromSession(); break;
       case 'replay-last': this.replayLast(); break;
+      case 'replay-open': $('#replay-file').value = ''; $('#replay-file').click(); break;
+      case 'dl-replay': case 'dl-stats': case 'dl-csv': case 'dl-log': this.downloadEnd(a, el); break;
       default: break;
     }
   }
@@ -658,6 +663,7 @@ export class App {
     }
     $('#btn-watch').hidden = g.over;
     $('#btn-replay').hidden = !(session.replay && session.replay.nFrames > 2);
+    $('#dl-replay').hidden = $('#btn-replay').hidden;
     this.keepReplay(session, 0);
     this.ovStack = ['end'];
     this.showOverlay('end');
@@ -676,6 +682,39 @@ export class App {
     this.lastReplay = data;
     saveLastReplay(data).then(() => this.refreshReplayButton()).catch((err) => { console.warn('[replay save]', err); this.refreshReplayButton(); });
     return data;
+  }
+  /** Кнопки «Скачать» в итогах боя: реплей, статистика (JSON), таблица (CSV), лог (TXT). */
+  async downloadEnd(kind, btn) {
+    const s = this.session;
+    if (!s) return;
+    const g = s.game, map = g.map.name || g.map.id, at = s.replay?.startedAt || Date.now();
+    if (btn) btn.disabled = true;
+    try {
+      let blob, name;
+      if (kind === 'dl-replay') {
+        const data = this.keepReplay(s, 0) || this.lastReplay;
+        if (!data) throw new Error('реплей не записан');
+        blob = await replayToBlob(data); name = exportName(map, REPLAY_EXT, at);
+      } else if (kind === 'dl-stats') {
+        blob = new Blob([JSON.stringify(statsData(s), null, 1)], { type: 'application/json' }); name = exportName(map, '-stats.json', at);
+      } else if (kind === 'dl-csv') {
+        blob = new Blob([statsCsv(s)], { type: 'text/csv;charset=utf-8' }); name = exportName(map, '-stats.csv', at);
+      } else {
+        const text = s.log ? s.log.text({ version: APP_VERSION, userAgent: navigator.userAgent }) : 'Лог не записан\n';
+        blob = new Blob([text], { type: 'text/plain;charset=utf-8' }); name = exportName(map, '-log.txt', at);
+      }
+      await downloadBlob(blob, name);
+    } catch (err) {
+      console.error('[download]', err);
+      this.bootError('Не удалось скачать: ' + (err?.message || err));
+    } finally { if (btn) btn.disabled = false; }
+  }
+  async openReplayFile(file) {
+    if (!file || this.session || this.replayPlayer) return;
+    let data;
+    try { data = await replayFromBlob(file); }
+    catch (err) { this.bootError('Не удалось открыть реплей: ' + (err?.message || err)); return; }
+    this.playReplay(data);
   }
   async refreshReplayButton() {
     const btn = $('#btn-replay-last');

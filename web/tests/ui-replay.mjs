@@ -19,6 +19,9 @@ function fakeCtx() {
       if (k === 'drawImage') return () => { stats.drawImage++; };
       if (k === 'arc') return () => { stats.arc++; };
       if (k === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+      if (k === 'getImageData') return (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+      if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop() {} });
+      if (k === 'measureText') return () => ({ width: 10 });
       return () => {};
     },
     set(t, k, v) { t[k] = v; return true; },
@@ -56,11 +59,17 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 
 const { ReplayRecorder, F_BUILDING } = await import('../js/ui/replay.js');
 const { ReplayPlayer } = await import('../js/ui/replayPlayer.js');
+const { encodeReplay, decodeReplay, replayToBlob, replayFromBlob, tilesHash, exportName } = await import('../js/ui/replay.js');
+const { GameLog } = await import('../js/ui/gamelog.js');
+const { StatsRecorder } = await import('../js/ui/stats.js');
+const { statsData, statsCsv } = await import('../js/ui/exports.js');
 
 // ---------------------------------------------------------------- запись
 console.log(`\n[запись: бой ИИ, ${MINUTES} мин, карта two_shores]`);
 const game = new Game({ mapId: 'two_shores', seed: 11, localPlayer: -1, players: [{ name: 'Альфа', ai: 'hard' }, { name: 'Браво', ai: 'brutal' }] });
 const rec = new ReplayRecorder(game).attach();
+const sstats = new StatsRecorder(game).attach();
+const glog = new GameLog(game).attach();
 let recMs = 0, simMs = 0, mismatch = 0, checked = 0, maxEnts = 0;
 const ticks = Math.round(MINUTES * 60 / DT);
 for (let i = 0; i < ticks && !game.over; i++) {
@@ -99,6 +108,58 @@ for (let j = 0; j < data.fCnt[0]; j++) if (data.rFlags[data.fOff[0] + j] & F_BUI
 check(bld >= 2, 'в первом снимке есть стартовые здания');
 rec.detach();
 
+// ---------------------------------------------------------------- файл реплея
+console.log('\n[файл реплея]');
+{
+  const raw = encodeReplay(data);
+  const back = decodeReplay(raw);
+  let same = back.header.endTick === data.header.endTick && back.nukes.length === data.nukes.length;
+  for (const k of ['fTick', 'fOff', 'fCnt', 'hCell', 'rId', 'rX', 'rY', 'rType', 'rOwner', 'rHp', 'rFlags', 'eTick', 'eX']) {
+    if (back[k].length !== data[k].length) same = false;
+    else for (let i = 0; i < data[k].length; i++) if (back[k][i] !== data[k][i]) { same = false; break; }
+  }
+  check(same, `упаковка и чтение без потерь (${(raw.length / 1e6).toFixed(2)} МБ без сжатия)`);
+  const blob = await replayToBlob(data);
+  const fromBlob = await replayFromBlob(blob);
+  check(fromBlob.rId.length === data.rId.length && fromBlob.header.tilesHash === tilesHash(game.map.tiles), `сжатый файл ${(blob.size / 1e6).toFixed(2)} МБ читается обратно`);
+  check(blob.size < raw.length * 0.6, 'gzip заметно уменьшает файл');
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+  const withOv = decodeReplay(encodeReplay(data, fakePng));
+  check(withOv.overviewPng?.length === fakePng.length && withOv.overviewPng.every((b, i) => b === fakePng[i]) && withOv.rId.length === data.rId.length, 'миниатюра карты сохраняется в файле и читается обратно');
+  check(decodeReplay(raw).overviewPng === null, 'файл без миниатюры тоже читается');
+  const bad = (bytes, re, msg) => { let e = null; try { decodeReplay(bytes); } catch (err) { e = err; } check(e && re.test(e.message), `${msg}: «${e?.message}»`); };
+  bad(new TextEncoder().encode('hello world, not a replay'), /не файл реплея/, 'чужой файл');
+  bad(raw.slice(0, raw.length - 100), /обрезан/, 'обрезанный файл');
+  const broken = raw.slice(); new DataView(broken.buffer).setUint16(4, 99, true);
+  bad(broken, /другой версии/, 'другая версия');
+  const evil = JSON.parse(new TextDecoder().decode(raw.subarray(12, 12 + new DataView(raw.buffer).getUint32(8, true))));
+  evil.lens.fCnt = evil.lens.fCnt - 1;
+  const ej = new TextEncoder().encode(JSON.stringify(evil));
+  const ev = new Uint8Array(12 + ((ej.length + 3) & ~3) + raw.length); ev.set(raw.subarray(0, 12)); new DataView(ev.buffer).setUint32(8, ej.length, true); ev.set(ej, 12);
+  ev.set(raw.subarray(12 + ((new DataView(raw.buffer).getUint32(8, true) + 3) & ~3)), 12 + ((ej.length + 3) & ~3));
+  bad(ev, /повреждён/, 'несогласованные размеры');
+  check(/^steelfront-.+-\d{4}-\d\d-\d\d_\d\d-\d\d\.sfreplay$/.test(exportName('Два берега', '.sfreplay')), 'имя файла: ' + exportName('Два берега', '.sfreplay'));
+}
+
+// ---------------------------------------------------------------- статистика и лог
+console.log('\n[статистика и лог]');
+{
+  const fakeSession = { game, stats: sstats };
+  const sd = statsData(fakeSession);
+  check(sd.players.length === 2 && sd.times.length > 10 && sd.players[0].series.credits.length === sd.times.length, `статистика: ${sd.times.length} замеров, хроника ${sd.chronicle.length}`);
+  const json = JSON.stringify(sd);
+  check(json.length > 1000 && JSON.parse(json).map.seed === game.seed, 'статистика сериализуется в JSON');
+  const csv = statsCsv(fakeSession);
+  const lines = csv.split('\r\n');
+  check(csv.startsWith('\ufeff') && lines.length > sd.times.length * 2 && lines.some((l) => l.startsWith('Время, с;Игрок;Кредиты')), `таблица CSV: ${lines.length} строк`);
+  const txt = glog.text({ version: 'test' });
+  check(glog.lines.length > 20 && /лог боя/.test(txt) && /построил|выпустил/.test(txt), `лог: ${glog.lines.length} строк`);
+  const before = glog.errors;
+  console.error('проверочная ошибка лога');
+  check(glog.errors === before + 1 && glog.lines.at(-1).includes('проверочная ошибка'), 'ошибки консоли попадают в лог');
+  glog.detach(); sstats.detach();
+}
+
 // ---------------------------------------------------------------- прореживание длинного боя
 console.log('\n[прореживание]');
 {
@@ -120,6 +181,13 @@ const app = {};
 let exited = false;
 const player = new ReplayPlayer(app, data, { onExit: () => { exited = true; } });
 check(player.speed === 4, 'скорость по умолчанию ×4');
+check(!!player.terrain && !!player.mapImg, 'карта пересоздана по сиду и отрисована подложкой реплея');
+{
+  const alien = { ...data, header: { ...data.header, tilesHash: (data.header.tilesHash ^ 1) >>> 0 } };
+  const p2 = new ReplayPlayer({}, alien, { onExit() {} });
+  check(!p2.terrain, 'чужая карта (не совпал отпечаток) не подменяет запись, берётся сохранённая миниатюра');
+  p2.destroy();
+}
 check(Math.abs(player.zoom * data.header.w - (1280 - 16)) < 1 || Math.abs(player.zoom * data.header.h - (720 - 58 - 64)) < 1, 'вся карта на экране (максимальный обзор)');
 player.start();
 // 60 кадров по 16.7 мс — время идёт ×4, кадры рисуются не чаще 30/с
