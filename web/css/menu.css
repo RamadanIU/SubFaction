@@ -362,3 +362,8 @@ body.touch .field.text input { min-height: var(--tap); }
 .file-btn { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 a.mbtn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 @media (max-width: 760px) { .bots-layout { grid-template-columns: 1fr; } }
+/* скачивание итогов боя */
+.end-dl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem; margin: .2rem 0 .6rem; font-size: .85rem; }
+.end-dl > span { color: var(--muted); margin-right: .2rem; }
+.end-dl .hb { padding: 0 .8rem; border-radius: 999px; }
+.end-dl .hb:disabled { opacity: .5; }

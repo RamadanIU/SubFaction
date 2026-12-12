@@ -55,6 +55,8 @@
         <button class="mbtn primary" data-action="quick"><span class="mb-ico">⚡</span><span class="mb-txt"><b>Быстрый бой</b><small>1 на 1 против ИИ · случайная карта</small></span></button>
         <button class="mbtn" data-go="skirmish"><span class="mb-ico">⚔</span><span class="mb-txt"><b>Схватка</b><small>Карта, соперники, команды, правила</small></span></button>
         <button class="mbtn" data-action="replay-last" id="btn-replay-last" hidden><span class="mb-ico">▶</span><span class="mb-txt"><b>Реплей</b><small id="replay-last-sub">Последний бой · ×4, вся карта</small></span></button>
+        <button class="mbtn" data-action="replay-open"><span class="mb-ico">⤒</span><span class="mb-txt"><b>Открыть реплей</b><small>Файл .sfreplay с этого устройства</small></span></button>
+        <input type="file" id="replay-file" accept=".sfreplay,application/octet-stream,application/gzip" hidden>
         <button class="mbtn" data-go="bots"><span class="mb-ico">⌘</span><span class="mb-txt"><b>Боты</b><small>Свой ИИ: добавить код, документация для нейросети</small></span></button>
         <button class="mbtn" data-go="settings"><span class="mb-ico">⚙</span><span class="mb-txt"><b>Настройки</b><small>Звук, графика, управление</small></span></button>
         <button class="mbtn" data-go="howto"><span class="mb-ico">?</span><span class="mb-txt"><b>Как играть</b><small>Управление на ПК и сенсоре</small></span></button>
@@ -342,6 +344,7 @@
     <div class="rp-speeds" role="group" aria-label="Скорость">
       <button class="hb" data-rp-speed="2">×2</button><button class="hb active" data-rp-speed="4">×4</button><button class="hb" data-rp-speed="8">×8</button>
     </div>
+    <button class="hb" id="rp-save" title="Скачать файл реплея" aria-label="Скачать файл реплея">⤓</button>
     <button class="hb" id="rp-exit" title="Выйти (Esc)" aria-label="Выйти из реплея">✕</button>
   </div>
   <div id="rp-players" class="rp-players glass"></div>
@@ -374,6 +377,13 @@
   <div class="ov-card glass wide report" data-ov="end">
     <div class="end-head"><div class="end-badge" id="end-badge"></div><div class="end-ht"><h2 id="end-title">Победа</h2><p id="end-sub"></p></div></div>
     <div class="end-report" id="end-report"></div>
+    <div class="end-dl" role="group" aria-label="Скачать">
+      <span>Скачать:</span>
+      <button class="hb small" data-action="dl-replay" id="dl-replay" title="Файл реплея — можно открыть потом через «Открыть реплей»">Реплей</button>
+      <button class="hb small" data-action="dl-stats" title="Вся статистика боя (JSON)">Статистика</button>
+      <button class="hb small" data-action="dl-csv" title="Таблица для Excel (CSV)">Таблица</button>
+      <button class="hb small" data-action="dl-log" title="Лог боя: события и ошибки (TXT)">Лог</button>
+    </div>
     <div class="ov-btns row">
       <button class="mbtn ghost" data-action="watch" id="btn-watch"><b>Наблюдать</b></button>
       <button class="mbtn ghost" data-action="replay" id="btn-replay" hidden><b>Реплей ×4</b></button>

@@ -7,7 +7,10 @@ import { DT } from '../core/constants.js';
 import { getMapIcon, iconSizeFor, iconScale } from './mapIcons.js';
 import { settings, qualityDpr } from './settings.js';
 import { fmtTime } from './unitInfo.js';
-import { F_BUILDING, F_AIR, F_BUILDING_UP, EV_BUILDING } from './replay.js';
+import { F_BUILDING, F_AIR, F_BUILDING_UP, EV_BUILDING, tilesHash, replayToBlob, exportName, REPLAY_EXT } from './replay.js';
+import { createMap } from '../world/maps.js';
+import { TerrainRenderer } from '../world/terrainRender.js';
+import { downloadBlob } from './exports.js';
 
 export const REPLAY_SPEEDS = [2, 4, 8];
 const TAU = Math.PI * 2;
@@ -36,6 +39,8 @@ export class ReplayPlayer {
     this.counts = new Uint16Array(this.h.players.length);
     this.uiNext = 0;
     this.defs = this.h.types.map((t) => UNITS[t] || null);
+    this.terrain = this.loadTerrain();
+    this.mapImg = null; this.mapImgK = 0; this._bgTimer = 0;
     this.ui = this.buildUi();
     this._resize = () => this.resize();
     this._key = (e) => this.onKey(e);
@@ -73,6 +78,7 @@ export class ReplayPlayer {
       const sp = e.target.closest('[data-rp-speed]');
       if (sp) { this.setSpeed(+sp.dataset.rpSpeed); return; }
       if (e.target.closest('#rp-play')) { this.togglePause(); return; }
+      if (e.target.closest('#rp-save')) { this.save(); return; }
       if (e.target.closest('#rp-exit')) { this.exit(); }
     };
     this._seek = () => { this.seekTo((+ui.seek.value / 1000) * this.endTick); };
@@ -122,6 +128,34 @@ export class ReplayPlayer {
     else if (e.key === '1' || e.key === '2' || e.key === '3') this.setSpeed(REPLAY_SPEEDS[+e.key - 1]);
   }
 
+  /** Скачать реплей файлом (.sfreplay). */
+  async save() {
+    const btn = this.ui?.root.querySelector('#rp-save');
+    if (btn) btn.disabled = true;
+    try {
+      const blob = await replayToBlob(this.d);
+      await downloadBlob(blob, exportName(this.h.mapName, REPLAY_EXT, this.h.startedAt || Date.now()));
+    } catch (err) {
+      console.error('[replay save]', err);
+      this.app?.bootError?.('Не удалось сохранить реплей: ' + (err?.message || err));
+    } finally { if (btn) btn.disabled = false; }
+  }
+
+  /** Карта пересоздаётся по mapId + seed (генерация детерминирована) — полноценная местность, как в игре. */
+  loadTerrain() {
+    const h = this.h, id = h.mapCfgId || h.mapId;
+    if (!id) return null;
+    try {
+      const map = createMap(id, h.seed, h.players.length);
+      if (map.width !== h.w || map.height !== h.h) return null;
+      if (h.tilesHash != null && tilesHash(map.tiles) !== h.tilesHash) return null; // карта из другой версии игры
+      return new TerrainRenderer(map);
+    } catch (err) {
+      console.warn('[replay map]', err);
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------- экран и подложка
   resize() {
     const w = innerWidth, h = innerHeight;
@@ -151,9 +185,15 @@ export class ReplayPlayer {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#05080c'; c.fillRect(0, 0, W, H);
     c.setTransform(dpr * z, 0, 0, dpr * z, this.ox * dpr, this.oy * dpr);
-    if (this.d.overview) {
+    const need = z * dpr;
+    if (this.terrain && (!this.mapImg || Math.abs(this.mapImgK / need - 1) > 0.1)) {
+      if (!this.mapImg) this.renderMapImage();                      // первый раз — сразу
+      else { clearTimeout(this._bgTimer); this._bgTimer = setTimeout(() => { this.renderMapImage(); this.buildBackground(); this.dirty = true; }, 250); }
+    }
+    const src = this.mapImg || this.d.overview;
+    if (src) {
       c.imageSmoothingEnabled = true;
-      try { c.drawImage(this.d.overview, 0, 0, this.h.w, this.h.h); } catch { /* картинка недоступна */ }
+      try { c.drawImage(src, 0, 0, this.h.w, this.h.h); } catch { /* картинка недоступна */ }
     } else {
       c.fillStyle = '#26402c'; c.fillRect(0, 0, this.h.w, this.h.h);
     }
@@ -168,6 +208,17 @@ export class ReplayPlayer {
     c.strokeStyle = 'rgba(160,190,230,0.35)'; c.lineWidth = 2 * px;
     c.strokeRect(0, 0, this.h.w, this.h.h);
     this.bg = bg;
+  }
+
+  renderMapImage() {
+    try {
+      const k = this.zoom * this.dpr;
+      this.mapImg = this.terrain.renderImage(k);
+      this.mapImgK = k;
+    } catch (err) {
+      console.warn('[replay map]', err);
+      this.terrain = null; this.mapImg = null;
+    }
   }
 
   icon(typeIdx, owner) {
@@ -328,6 +379,8 @@ export class ReplayPlayer {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    clearTimeout(this._bgTimer);
+    this.terrain = null; this.mapImg = null;
     removeEventListener('resize', this._resize);
     removeEventListener('orientationchange', this._resize);
     removeEventListener('keydown', this._key);
