@@ -423,3 +423,9 @@ body.in-replay #game { visibility: visible; }
   .rp-players { font-size: .7rem; padding: 4px 8px; }
   .rp-pl span { max-width: 5.5rem; }
 }
+
+/* ---------- онлайн ---------- */
+body.online #btn-speed { display: none; }
+#net-banner { top: calc(54px + var(--sat)); left: 50%; transform: translateX(-50%); padding: .35rem .9rem; border-radius: 999px; font-size: .82rem; font-weight: 600; color: #ffe3b0; pointer-events: none !important; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; z-index: 5; }
+#net-banner.bad { color: #ffb4b4; border-color: rgba(255,90,90,.7); }
+body.net-banner-on #toasts { top: calc(90px + var(--sat)); }

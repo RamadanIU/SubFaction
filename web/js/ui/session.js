@@ -15,15 +15,19 @@ import { StatsRecorder } from './stats.js';
 import { ReplayRecorder } from './replay.js';
 import { GameLog } from './gamelog.js';
 import * as Sim from '../sim/index.js';
+import { NetPlay } from './netplay.js';
 
 export const SPEEDS = [0.5, 1, 1.5, 2];
 export const SPEEDS_SPECTATOR = [0.5, 1, 2, 4, 8];
 const QUALITIES = ['low', 'medium', 'high'];
 
 export class Session {
-  constructor(app, cfg) {
+  /** opts.net = {client, you, turnTicks, onLeave} — онлайн-бой (см. netplay.js); без него — обычный локальный бой. */
+  constructor(app, cfg, opts = {}) {
     this.app = app;
     this.cfg = cfg;
+    this.online = !!opts.net;
+    this.net = null;
     this.audio = app.audio;
     this.canvas = document.getElementById('game');
     this.game = new Game(cfg);
@@ -74,6 +78,8 @@ export class Session {
     else this.hud.toast('Наблюдение: нажмите на игрока в панели, чтобы смотреть его глазами', 'info');
     // ошибки пользовательских ботов при загрузке (до подписки на notify)
     for (const ai of this.game.ais || []) if (ai.isBot && ai.lastError) this.hud.toast(`Бот «${ai.name}» не запущен: ${ai.lastError}`, 'error');
+    // онлайн: тики идут только по ходам сервера (lockstep), скорость ×1, пауза бой не останавливает
+    if (opts.net) this.net = new NetPlay(this, opts.net);
   }
 
   bindGame() {
@@ -159,7 +165,8 @@ export class Session {
     if (!(dt >= 0)) dt = 0;
     dt = Math.min(dt, 0.1);
     const g = this.game;
-    if (!this.paused && !this.overlayOpen && !g.over) {
+    if (this.net) this.net.frame(dt);
+    else if (!this.paused && !this.overlayOpen && !g.over) {
       this.acc += dt * this.speed;
       let steps = 0;
       const maxSteps = this.spectatorMode ? 24 : 8;
@@ -223,6 +230,7 @@ export class Session {
   }
 
   changeSpeed(dir, cycle = false) {
+    if (this.net) return; // онлайн: у всех одинаковая скорость ×1
     const L = this.spectatorMode ? SPEEDS_SPECTATOR : SPEEDS;
     let i = L.indexOf(this.speed);
     if (i < 0) i = 1;
@@ -281,6 +289,7 @@ export class Session {
 
   surrender() {
     const g = this.game, pid = g.localPlayer;
+    if (this.net) { this.net.surrender(); return; } // онлайн: служебный приказ, итог покажет playerDefeated
     this._surrender = true;
     for (const e of g.list) if (!e.dead && e.owner === pid) g.kill(e, null);
     try { g.checkVictory?.(); } catch (err) { console.error(err); }
@@ -289,6 +298,8 @@ export class Session {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    this.net?.dispose();
+    this.net = null;
     removeEventListener('resize', this._resize);
     removeEventListener('orientationchange', this._resize);
     this.input.detach();

@@ -367,3 +367,31 @@ a.mbtn { text-decoration: none; display: inline-flex; align-items: center; justi
 .end-dl > span { color: var(--muted); margin-right: .2rem; }
 .end-dl .hb { padding: 0 .8rem; border-radius: 999px; }
 .end-dl .hb:disabled { opacity: .5; }
+
+/* ---------- онлайн ---------- */
+.on-head-code { font-size: .8rem; color: var(--muted); font-weight: 600; letter-spacing: .08em; }
+.on-connect { display: grid; gap: .9rem; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); align-items: start; max-width: 1180px; margin: 0 auto; width: 100%; }
+.on-connect > * { min-width: 0; }
+.on-join { display: flex; gap: .5rem; align-items: center; margin-top: .6rem; }
+.on-join .field { flex: 1; margin: 0; }
+.on-note { font-size: .85rem; line-height: 1.4; margin: 0; }
+.on-connect code { background: rgba(255,255,255,.08); padding: .05rem .35rem; border-radius: 6px; font-size: .85em; }
+.on-room { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.on-room span { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; }
+.on-room b { font-size: 1.5rem; letter-spacing: .18em; color: #ffd39b; font-family: ui-monospace, monospace; }
+.on-room small { color: #8fe3a5; font-size: .8rem; }
+.on-main { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.on-main select { flex: 1; min-width: 0; }
+.on-pname { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.on-pname b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-pname small { color: var(--muted); font-size: .72rem; }
+.on-slot.me { background: rgba(255,138,61,.12); }
+.slot .swatch:disabled, .slot select:disabled { opacity: .75; }
+.on-specs { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; font-size: .85rem; color: #c9d4e3; }
+.on-chat-log { max-height: 9rem; min-height: 3rem; overflow-y: auto; font-size: .86rem; line-height: 1.4; color: #d6dfeb; margin-bottom: .5rem; overflow-wrap: anywhere; }
+.on-chat-form { display: flex; gap: .4rem; }
+.on-chat-form input { flex: 1; min-width: 0; min-height: 36px; padding: .3rem .6rem; border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(8,12,20,.6); color: var(--text); font: inherit; font-size: .9rem; }
+#on-foot #on-wait-host { font-size: .9rem; }
+.map-item:disabled { opacity: .45; cursor: default; }
+.on-main .hb, .on-room .hb, .on-specs .hb, .on-chat-form .hb { padding: 0 .7rem; border-radius: 999px; white-space: nowrap; }
+@media (max-width: 760px) { .on-connect { grid-template-columns: 1fr; } }

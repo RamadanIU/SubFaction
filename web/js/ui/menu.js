@@ -15,6 +15,7 @@ import { ReplayPlayer } from './replayPlayer.js';
 import * as Upd from './updater.js';
 import { listBots, getBot, saveBot, deleteBot } from '../bots/store.js';
 import { validateBot } from '../bots/runner.js';
+import { OnlineLobby } from './online.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -50,6 +51,7 @@ export class App {
     this.bindUpdater();
     this.bindBots();
     this.initSkirmish();
+    this.online = new OnlineLobby(this);
     this.bindOverlay();
     this.bindPWA();
     this.applyUiSettings();
@@ -86,12 +88,16 @@ export class App {
     $$('#menu .screen').forEach((s) => s.classList.toggle('active', s.dataset.screen === name));
     if (name === 'skirmish') this.renderSkirmish();
     if (name === 'bots') this.renderBots();
+    if (name === 'online') this.online.render();
     if (name === 'settings') { this.syncSettingsForm(); this.syncUpdater(); }
   }
   go(name) { this.stack.push(name); this.show(name); }
   back() {
     if (this.session && document.body.classList.contains('settings-open')) { this.closeIngameSettings(); return; }
-    if (this.stack.length > 1) this.stack.pop();
+    if (this.stack.length > 1) {
+      const top = this.stack.pop();
+      if (top === 'online') this.online.leave(); // «Назад» из онлайна — выйти из комнаты
+    }
     this.show(this.stack[this.stack.length - 1]);
   }
 
@@ -108,7 +114,10 @@ export class App {
       case 'ingame-settings': this.openIngameSettings(); break;
       case 'howto-ingame': this.openIngameSettings('howto'); break;
       case 'surrender': this.confirm('Сдаться?', 'Бой будет засчитан как поражение.', () => this.session?.surrender()); break;
-      case 'quit': this.confirm('Выйти в меню?', 'Текущий бой будет потерян.', () => this.quitToMenu()); break;
+      case 'quit':
+        if (this.session?.net) this.confirm('Покинуть онлайн-бой?', this.session.spectatorMode ? 'Вы перестанете наблюдать за боем.' : 'Вернуться в бой будет нельзя. Ваши войска останутся другим игрокам — под управлением ИИ или без приказов, как выбрано в комнате.', () => this.quitToMenu());
+        else this.confirm('Выйти в меню?', 'Текущий бой будет потерян.', () => this.quitToMenu());
+        break;
       case 'confirm-yes': { const fn = this.confirmFn; this.confirmFn = null; this.popOverlay(); fn?.(); break; }
       case 'confirm-no': this.popOverlay(); break;
       case 'quit-now': this.quitToMenu(); break;
@@ -125,6 +134,9 @@ export class App {
       case 'replay-last': this.replayLast(); break;
       case 'replay-open': $('#replay-file').value = ''; $('#replay-file').click(); break;
       case 'dl-replay': case 'dl-stats': case 'dl-csv': case 'dl-log': this.downloadEnd(a, el); break;
+      case 'on-create': case 'on-join': case 'on-leave': case 'on-start': case 'on-copy': case 'on-spectate':
+        if (a === 'on-leave') { this.online.leave(); this.back(); } else this.online.action(a);
+        break;
       default: break;
     }
   }
@@ -350,17 +362,18 @@ export class App {
     this.renderPreview();
   }
 
-  renderPreview() {
-    const sk = this.sk;
-    const cv = $('#map-preview');
+  /** Превью карты со стартовыми позициями. st = {mapId, count, slots:[{type, color}]} (схватка или лобби онлайна). */
+  renderPreview(cv = $('#map-preview'), st = this.sk) {
+    const sk = st;
     const g = cv.getContext('2d');
     const S = 256;
     if (cv.width !== S * 2) { cv.width = cv.height = S * 2; }
     g.setTransform(2, 0, 0, 2, 0, 0);
     g.fillStyle = '#070b10'; g.fillRect(0, 0, S, S);
     const key = sk.mapId + ':' + sk.count;
+    cv._pvKey = key;
     const draw = (entry) => {
-      if (this.sk.mapId + ':' + this.sk.count !== key) return;
+      if (cv._pvKey !== key) return;
       g.setTransform(2, 0, 0, 2, 0, 0);
       g.fillStyle = '#070b10'; g.fillRect(0, 0, S, S);
       if (!entry) { g.fillStyle = '#8d9bb0'; g.font = '14px system-ui'; g.textAlign = 'center'; g.fillText('Нет превью', S / 2, S / 2); return; }
@@ -540,12 +553,18 @@ export class App {
   }
 
   // ---------------------------------------------------------------- игра
-  startGame(cfg) {
+  /** Онлайн-бой: cfg из лобби, net = {client, you, turnTicks, onLeave} (см. ui/online.js, ui/netplay.js). */
+  startOnline(cfg, net) {
+    this.stack = ['main'];
+    this.startGame(cfg, { net });
+    if (!this.session) { net.client.close(); this.online.afterGame(); }
+  }
+  startGame(cfg, opts = {}) {
     this.audio.unlock();
-    this.lastCfg = cfg;
+    this.lastCfg = opts.net ? null : cfg;
     let s;
     try {
-      s = new Session(this, cfg);
+      s = new Session(this, cfg, opts);
     } catch (err) {
       console.error('[startGame]', err);
       this.bootError('Не удалось начать бой: ' + (err?.stack || err));
@@ -562,6 +581,7 @@ export class App {
   }
   quitToMenu() {
     this.keepReplay(this.session, 20);
+    const wasOnline = !!this.session?.online;
     this.ovStack = [];
     $('#overlay').hidden = true;
     $$('.ov-card').forEach((c) => c.classList.remove('active'));
@@ -571,7 +591,8 @@ export class App {
     document.body.classList.remove('in-game');
     document.body.classList.add('in-menu');
     this.stack = ['main'];
-    this.show('main');
+    if (wasOnline) { this.online.afterGame(); this.stack.push('online'); }
+    this.show(this.stack.at(-1));
     this.bg.resize();
     this.bg.start();
     this.audio.setMusicMood('menu');
@@ -610,6 +631,9 @@ export class App {
     if (this.ovStack.length) return;
     const sur = $('[data-action="surrender"]');
     if (sur) sur.hidden = !!session?.spectatorMode;
+    // онлайн: бой не останавливается, пока открыто меню
+    const title = $('[data-ov="pause"] h2');
+    if (title) title.textContent = session?.net ? 'Меню · бой идёт' : 'Пауза';
     this.audio.ui('click');
     this.pushOverlay('pause');
   }
@@ -662,6 +686,8 @@ export class App {
       $('#end-report').textContent = 'Не удалось построить отчёт: ' + (err?.message || err);
     }
     $('#btn-watch').hidden = g.over;
+    const again = $('[data-action="restart"]');
+    if (again) again.hidden = !!session.online;
     $('#btn-replay').hidden = !(session.replay && session.replay.nFrames > 2);
     $('#dl-replay').hidden = $('#btn-replay').hidden;
     this.keepReplay(session, 0);

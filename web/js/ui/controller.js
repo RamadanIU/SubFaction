@@ -179,7 +179,9 @@ export class Controller {
   // ---------------- приказы ----------------
   issue(cmd, marker = null) {
     let ok = false;
-    try { ok = this.game.issue(this.pid, cmd); } catch (err) { console.error('[issue]', cmd, err); ok = false; }
+    // онлайн: приказ уходит на сервер и выполнится у всех клиентов в одном тике (lockstep)
+    if (this.s.net) ok = this.s.net.issue(cmd);
+    else { try { ok = this.game.issue(this.pid, cmd); } catch (err) { console.error('[issue]', cmd, err); ok = false; } }
     ok = ok !== false;
     try { this.onIssue?.(cmd, ok); } catch { /* тестовый хук */ }
     if (ok && marker) this.mark(marker.x, marker.y, marker.kind);

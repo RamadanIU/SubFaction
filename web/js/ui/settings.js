@@ -14,6 +14,7 @@ export function defaultSettings() {
     uiScale: 1, lang: 'ru',
     mapIcons: 0.4, // размер значков на миникарте и в стратегическом обзоре (доля от прежнего)
     skirmish: null, // последняя конфигурация схватки
+    online: null,   // онлайн: {name, server, mapId} — имя игрока, адрес сервера, последняя карта
   };
 }
 
@@ -40,9 +41,10 @@ export function setSetting(key, value) {
 }
 export function resetSettings() {
   const d = defaultSettings();
-  const keep = settings.skirmish;
+  const keep = settings.skirmish, keepOnline = settings.online;
   for (const k of Object.keys(d)) settings[k] = d[k];
   settings.skirmish = keep;
+  settings.online = keepOnline;
   saveSettings();
   for (const fn of listeners) fn('*', null);
 }

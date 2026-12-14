@@ -54,6 +54,7 @@
       <nav class="main-nav">
         <button class="mbtn primary" data-action="quick"><span class="mb-ico">⚡</span><span class="mb-txt"><b>Быстрый бой</b><small>1 на 1 против ИИ · случайная карта</small></span></button>
         <button class="mbtn" data-go="skirmish"><span class="mb-ico">⚔</span><span class="mb-txt"><b>Схватка</b><small>Карта, соперники, команды, правила</small></span></button>
+        <button class="mbtn" data-go="online"><span class="mb-ico">⇄</span><span class="mb-txt"><b>Онлайн</b><small>Бой с друзьями по сети: комната и код</small></span></button>
         <button class="mbtn" data-action="replay-last" id="btn-replay-last" hidden><span class="mb-ico">▶</span><span class="mb-txt"><b>Реплей</b><small id="replay-last-sub">Последний бой · ×4, вся карта</small></span></button>
         <button class="mbtn" data-action="replay-open"><span class="mb-ico">⤒</span><span class="mb-txt"><b>Открыть реплей</b><small>Файл .sfreplay с этого устройства</small></span></button>
         <input type="file" id="replay-file" accept=".sfreplay,application/octet-stream,application/gzip" hidden>
@@ -103,6 +104,74 @@
       </div>
     </div>
     <footer class="scr-foot"><span id="sk-error" class="err"></span><button class="mbtn primary slim" data-action="start-skirmish"><b>В бой</b></button></footer>
+  </section>
+
+  <!-- Онлайн -->
+  <section class="screen" data-screen="online">
+    <header class="scr-head"><button class="back" data-back aria-label="Назад">‹</button><h2>Онлайн <small id="on-head-code" class="on-head-code"></small></h2></header>
+    <div class="scr-body">
+      <div class="on-connect" id="on-connect">
+        <div class="glass panel">
+          <h3>Подключение</h3>
+          <label class="field text"><span>Ваше имя</span><input type="text" id="on-name" maxlength="24" placeholder="Игрок" autocomplete="nickname"></label>
+          <label class="field text"><span>Сервер<small>пусто — этот же адрес</small></span><input type="text" id="on-server" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
+          <div class="upd-btns"><button class="mbtn slim primary" data-action="on-create">＋ Создать комнату</button></div>
+          <div class="on-join">
+            <label class="field text"><span>Код комнаты</span><input type="text" id="on-code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCDE"></label>
+            <button class="mbtn slim" data-action="on-join">Войти</button>
+          </div>
+          <div id="on-status" class="upd-status"></div>
+        </div>
+        <div class="glass panel">
+          <h3>Как играть по сети</h3>
+          <ol class="bots-steps">
+            <li>Один из игроков запускает сервер: <code>cd web &amp;&amp; npm run online</code> — он раздаёт игру и комнаты на одном порту.</li>
+            <li>Все открывают адрес этого сервера в браузере (в локальной сети — <code>http://IP-компьютера:8080</code>).</li>
+            <li>Создатель нажимает «Создать комнату» и сообщает друзьям код. Остальные вводят код и нажимают «Войти».</li>
+            <li>В комнате выберите карту, места, команды и цвета; свободные места можно отдать ИИ. Бой начинает создатель.</li>
+          </ol>
+          <p class="muted on-note">Если игра открыта с другого адреса (например, со статического хостинга), впишите адрес сервера в поле «Сервер». Ушедшего из боя игрока заменяет ИИ, бой не останавливается.</p>
+        </div>
+      </div>
+      <div class="sk-layout on-lobby" id="on-lobby" hidden>
+        <div class="glass panel sk-maps">
+          <h3>Карта</h3>
+          <div class="map-list" id="on-map-list"></div>
+        </div>
+        <div class="glass panel sk-preview">
+          <div class="on-room"><span>Код комнаты</span><b id="on-code-big">—</b><button class="hb small" data-action="on-copy" title="Скопировать код">Копировать</button><small id="on-copy-ok"></small></div>
+          <div class="preview-wrap"><canvas id="on-preview" width="256" height="256"></canvas></div>
+          <div class="map-meta"><b id="on-map-name">—</b><p id="on-map-desc"></p><div id="on-map-tags" class="tags"></div></div>
+        </div>
+        <div class="sk-col">
+          <div class="glass panel sk-players">
+            <div class="row-head"><h3>Места</h3>
+              <label class="inline">Мест в бою <select id="on-count"></select></label>
+            </div>
+            <div id="on-slots" class="slots"></div>
+            <div id="on-specs" class="on-specs"></div>
+          </div>
+          <div class="glass panel sk-rules">
+            <h3>Правила</h3>
+            <label class="field"><span>Стартовые кредиты</span><select id="on-credits">
+              <option value="2000">2 000</option><option value="4000">4 000</option><option value="8000">8 000</option><option value="15000">15 000</option><option value="50000">50 000</option></select></label>
+            <label class="field"><span>Лимит юнитов</span><select id="on-cap">
+              <option value="100">100</option><option value="150">150</option><option value="250">250</option><option value="400">400</option></select></label>
+            <label class="field"><span>Условие победы</span><select id="on-victory">
+              <option value="buildings">Все здания и строители</option><option value="hq">Командные центры</option></select></label>
+            <label class="field"><span>Если игрок вышел</span><select id="on-leave">
+              <option value="ai">Его войсками управляет ИИ</option><option value="idle">Войска остаются без приказов</option></select></label>
+            <label class="field switch"><span>Туман войны</span><input type="checkbox" id="on-fog" checked><i></i></label>
+          </div>
+          <div class="glass panel on-chat">
+            <h3>Чат комнаты</h3>
+            <div id="on-chat-log" class="on-chat-log"></div>
+            <form id="on-chat-form" class="on-chat-form"><input type="text" id="on-chat-in" maxlength="200" placeholder="Сообщение…" autocomplete="off"><button class="hb small" type="submit" aria-label="Отправить">➤</button></form>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="scr-foot" id="on-foot" hidden><span id="on-error" class="err"></span><span id="on-wait-host" class="muted">Бой начнёт создатель комнаты</span><button class="mbtn slim ghost" data-action="on-leave"><b>Покинуть</b></button><button class="mbtn primary slim" data-action="on-start"><b>Начать бой</b></button></footer>
   </section>
 
   <!-- Боты -->
@@ -331,6 +400,7 @@
     <button class="pc-btn no" id="place-no" aria-label="Отмена">✕</button>
   </div>
   <div id="strat-hint" class="glass"><span>Стратегический обзор</span><small>приблизьте или нажмите на карту</small><button class="hb small" id="strat-back" title="Вернуться к обычному виду" aria-label="Вернуться к обычному виду">＋</button></div>
+  <div id="net-banner" class="glass" hidden aria-live="polite"></div>
   <div id="toasts" aria-live="polite"></div>
   <div id="tip" class="glass" hidden></div>
   <div id="fps" hidden></div>
