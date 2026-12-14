@@ -10,19 +10,49 @@ let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  FAIL:', msg); } };
 const LAND = (t) => t === T.SAND || t === T.GRASS || t === T.DIRT;
 
-const LAND_MAPS = new Set(['two_shores', 'isthmus', 'canyon', 'crater', 'four_corners', 'delta']);
+const LAND_MAPS = new Set(['two_shores', 'isthmus', 'canyon', 'crater', 'four_corners', 'delta', 'eight_winds', 'plateau', 'three_roads', 'peninsula']);
 const seeds = quick ? [1, 42] : [1, 42, 777, 123456, 9999991];
 
 function symmetryOk(m) {
   const W = m.w, H = m.h;
-  const img = m.symmetry === 'rot4' ? (x, y) => [[W - 1 - y, x], [W - 1 - x, H - 1 - y], [y, H - 1 - x]] : (x, y) => [[W - 1 - x, H - 1 - y]];
+  if (m.symmetry === 'none') return 0;
+  const rot4 = (x, y) => [[W - 1 - y, x], [W - 1 - x, H - 1 - y], [y, H - 1 - x]];
+  const img = m.symmetry === 'd4' ? (x, y) => [...rot4(x, y), [W - 1 - x, y], [x, H - 1 - y], [y, x], [W - 1 - y, H - 1 - x]]
+    : m.symmetry === 'rot4' ? rot4 : (x, y) => [[W - 1 - x, H - 1 - y]];
   let bad = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (const [a, b] of img(x, y)) if (m.tiles[b * W + a] !== m.tiles[y * W + x]) bad++;
   return bad;
 }
 
+// Несимметричные карты: стороны разные, но доля месторождений, до которых каждой стороне ближе
+// (по пути ховера — с учётом островов), почти равна, а пути между базами одинаковые в обе стороны.
+function asymBalance(m, tag) {
+  const bfs = (s, move) => {
+    const d = new Int32Array(m.w * m.h).fill(-1), q = new Int32Array(m.w * m.h);
+    let qh = 0, qt = 0; const i0 = Math.floor(s.y / TILE) * m.w + Math.floor(s.x / TILE); d[i0] = 0; q[qt++] = i0;
+    while (qh < qt) {
+      const c = q[qh++], x = c % m.w, y = (c / m.w) | 0;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) continue;
+        const n = ny * m.w + nx;
+        if (d[n] >= 0 || !PASS[move][m.tiles[n]]) continue;
+        d[n] = d[c] + (PASS.land[m.tiles[n]] ? 1 : 2); q[qt++] = n; // по воде — вдвое «дороже»
+      }
+    }
+    return d;
+  };
+  const D = m.starts.map((s) => bfs(s, 'hover'));
+  const share = m.starts.map(() => 0);
+  for (const p of m.pools) {
+    const ds = D.map((d) => d[Math.floor(p.y / TILE) * m.w + Math.floor(p.x / TILE)]);
+    if (Math.abs(ds[0] - ds[1]) <= Math.max(ds[0], ds[1]) * 0.1) { share[0] += 0.5; share[1] += 0.5; } else share[ds[0] < ds[1] ? 0 : 1]++;
+  }
+  ok(Math.abs(share[0] - share[1]) <= 3, `${tag}: перекос месторождений ${share.join('/')}`);
+  console.log(`${tag.padEnd(34)} доли месторождений ${share.join(' / ')}`);
+}
+
 for (const info of MAP_LIST) {
-  const counts = info.id === 'random' ? [2, 3, 4, 6] : [...new Set([2, info.players, Math.min(3, info.players)])];
+  const counts = info.id === 'random' ? [2, 3, 4, 6, 8] : [...new Set([2, info.players, Math.min(3, info.players), ...(info.players >= 6 ? [4, 6] : [])])];
   for (const pc of counts) for (const seed of seeds) {
     const t0 = performance.now();
     const m = createMap(info.id, seed, pc);
@@ -30,6 +60,8 @@ for (const info of MAP_LIST) {
     const tag = `${info.id} seed=${seed} pc=${pc}`;
     ok(m.starts.length === Math.min(pc, m.allStarts.length), `${tag}: starts ${m.starts.length}`);
     if (info.id !== 'random') ok(symmetryOk(m) === 0, `${tag}: симметрия нарушена (${symmetryOk(m)} клеток)`);
+    ok((m.symmetry === 'none') === !!info.asym, `${tag}: несимметричность не совпадает с описанием карты`);
+    if (info.asym && seed === seeds[0] && pc === 2) asymBalance(m, tag);
     // Старты: суша 11x11, 3–4 месторождения в радиусе 10 клеток, одинаково у всех
     const near = [];
     for (const s of m.allStarts) {

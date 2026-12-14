@@ -14,7 +14,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export class Gen {
-  /** sym: 'rot2' | 'rot4' (rot4 — только для квадратных карт) */
+  /** sym: 'rot2' | 'rot4' | 'd4' | 'none'. rot4 и d4 — только для квадратных карт.
+   *  d4 — четыре поворота и четыре отражения (8 образов, для 8 игроков); none — несимметричная карта. */
   constructor(w, h, seed, sym, theme = {}) {
     this.w = w; this.h = h; this.n = w * h; this.seed = seed >>> 0;
     this.sym = sym;
@@ -33,11 +34,14 @@ export class Gen {
   images(u, v) {
     const W = this.w, H = this.h;
     if (this.sym === 'rot4') return [[u, v], [W - v, u], [W - u, H - v], [v, H - u]];
+    if (this.sym === 'd4') return [[u, v], [W - v, u], [W - u, H - v], [v, H - u], [W - u, v], [u, H - v], [v, u], [W - v, H - u]];
+    if (this.sym === 'none') return [[u, v]];
     if (this.sym === 'mirror') return [[u, v], [W - u, v]];
     return [[u, v], [W - u, H - v]];
   }
   // Представитель орбиты клетки (минимальный индекс)
   symmetrize(arr) {
+    if (this.sym === 'none') return;
     const W = this.w;
     for (let y = 0; y < this.h; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -124,13 +128,14 @@ export class Gen {
 
   // ---- Старты и месторождения ----
   /** Добавить фундаментальный старт (u,v — центр клетки) и все его образы */
-  addStart(u, v) {
+  /** level — высота площадки старта (по умолчанию LV.land; выше — база на плато) */
+  addStart(u, v, level = LV.land) {
     u = Math.floor(u) + 0.5; v = Math.floor(v) + 0.5;
     const orbit = [];
     for (const [a, b] of this.images(u, v)) {
       if (this.starts.some((s) => Math.abs(s.u - a) < 0.01 && Math.abs(s.v - b) < 0.01)) continue;
       orbit.push(this.starts.length);
-      this.starts.push({ u: a, v: b });
+      this.starts.push({ u: a, v: b, level });
     }
     this.startOrbits.push(orbit);
     return orbit;
@@ -153,10 +158,11 @@ export class Gen {
     return true;
   }
   /** Стартовые месторождения: смещения в локальной системе (вперёд к центру карты, вбок) */
-  addStartPools(offsets = [[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]]) {
-    const fund = this.startOrbits.map((o) => this.starts[o[0]]);
+  /** toward — точка, куда смотрит «перёд» базы (по умолчанию центр карты); only — только для этих стартов */
+  addStartPools(offsets = [[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], toward = null, only = null) {
+    const fund = only || this.startOrbits.map((o) => this.starts[o[0]]);
     for (const s of fund) {
-      let fx = this.w / 2 - s.u, fy = this.h / 2 - s.v;
+      let fx = (toward ? toward[0] : this.w / 2) - s.u, fy = (toward ? toward[1] : this.h / 2) - s.v;
       const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L;
       const gx = -fy, gy = fx;
       for (const [a, b] of offsets) {
@@ -186,7 +192,7 @@ export class Gen {
     const soil = this.theme.baseSoil;
     for (const s of this.starts) {
       const d = this.distPointRaw(s.u, s.v, startR1 + 1);
-      this.applyBlend(d, LV.land, startR0, startR1, soil);
+      this.applyBlend(d, s.level ?? LV.land, startR0, startR1, soil);
     }
     for (const p of this.pools) {
       const d = this.distPointRaw(p.u, p.v, 4);
@@ -333,7 +339,7 @@ export class Gen {
       for (let y = Math.floor(s.v) - 3; y <= Math.floor(s.v) + 3; y++) for (let x = Math.floor(s.u) - 3; x <= Math.floor(s.u) + 3; x++) {
         if (x < 0 || y < 0 || x >= W || y >= this.h) continue;
         const i = y * W + x, t = tiles[i];
-        if (!(t === T.SAND || t === T.GRASS || t === T.DIRT)) { tiles[i] = T.GRASS; this.e[i] = LV.land; }
+        if (!(t === T.SAND || t === T.GRASS || t === T.DIRT)) { tiles[i] = T.GRASS; this.e[i] = Math.min(s.level ?? LV.land, 0.5); }
       }
     }
   }
@@ -686,12 +692,57 @@ function genDelta(seed) {
   return g;
 }
 
+// Восемь ветров: 8 игроков по кругу (симметрия d4 — все старты равноправны). Между соседями по очереди
+// река с бродами и горный хребет с перевалом; в центре — озеро с островом и богатыми месторождениями.
+function genEightWinds(seed) {
+  const W = 216, H = 216;
+  const g = new Gen(W, H, seed, 'd4', { sandT: 0.15, dirtT: 0.72, baseSoil: 0.5 });
+  baseTerrain(g, { base: 0.18, amp: 0.1, hills: 0.42, hillScale: 14 });
+  const C = [W / 2, H / 2];
+  const polar = (r, a) => [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)];
+  const noisy = (d, amp, sc, off) => { for (let i = 0; i < g.n; i++) if (d[i] !== Infinity) { const x = i % W, y = (i / W) | 0; d[i] += amp * g.sn(x + 0.5, y + 0.5, sc, 2, off); } return d; };
+  // центральное озеро и остров
+  g.applyMin(noisy(g.distPoint(C[0], C[1], 28), 2.2, 9, 7), (d) => -0.55 + 0.6 * smoothstep(11, 18, d) + 0.04 * Math.max(0, d - 18));
+  g.applyMax(g.distPoint(C[0], C[1], 9), (d) => 0.3 - 0.012 * d * d);
+  // реки по осям 0/90/180/270° — от озера к краю карты
+  // русло и его зеркальная копия переплетаются — получается река с рукавами и островками
+  const river = meander(polar(W * 0.62, 0), polar(16, 0), g.rng, 2.6, 3.5, 60);
+  g.applyMin(noisy(g.distPolyline(river, 10), 1.1, 7, 8), riverProfile(2.1, 4.2));
+  for (const r of [44, 74]) { // броды
+    const [x, y] = polar(r, 0);
+    g.applyMax(g.distPolyline([[x, y - 9], [x, y + 9]], 4), (d) => (d < 2.6 ? -0.07 : -0.07 - (d - 2.6) * 0.2));
+  }
+  // хребты по диагоналям — от кольцевой дороги вокруг озера до угла, перевал посередине
+  const ridge = meander(polar(W * 0.8, Math.PI / 4), polar(34, Math.PI / 4), g.rng, 2.2, 4, 60);
+  g.applyMax(noisy(g.distPolyline(ridge, 8), 1.4, 5, 4), (d) => 0.98 - 0.17 * d);
+  {
+    const [x, y] = polar(66, Math.PI / 4);
+    g.applyMin(g.distPoint(x, y, 8), (d) => (d < 3 ? 0.34 : 0.34 + (d - 3) * 0.12));
+  }
+  // старт — в секторе между рекой (0°) и хребтом (45°)
+  const a0 = Math.PI / 8;
+  const [su, sv] = polar(84, a0);
+  g.addStart(su, sv);
+  g.addStartPools([[1.5, 6.5], [1.5, -6.5], [-5, 3], [-5, -3]]);
+  // нейтральные: у бродов, у перевала, на пути к центру, на острове
+  const pr = (r, a, sep = 7) => { const [u, v] = polar(r, a); return g.addPool(u, v, sep); };
+  pr(46, Math.PI / 4 - 0.2, 7);            // у перевала (внутренняя сторона)
+  pr(80, Math.PI / 4 - 0.12, 7);           // у перевала (внешняя сторона)
+  pr(44, 0.17, 7); pr(72, 0.12, 7);        // у бродов на нашем берегу
+  pr(56, a0, 8);                           // по дороге к центру
+  pr(6, Math.PI / 4, 4);                   // остров
+  pr(26, a0, 6);                           // кольцевая дорога вокруг озера
+  pr(100, 0.1, 7);                         // у края, за бродами
+  return g;
+}
+
 function genWilds(seed, players) {
   const rng = new RNG(seed ^ 0x1234567);
   const four = players > 2 && players <= 4;
-  const six = players > 4;
-  const W = six ? 190 : four ? 140 : 110, H = W;
-  const g = new Gen(W, H, seed, four ? 'rot4' : 'rot2', { sandT: rng.range(0.1, 0.26), dirtT: rng.range(0.64, 0.8) });
+  const eight = players > 6;
+  const six = players > 4 && !eight;
+  const W = eight ? 216 : six ? 190 : four ? 140 : 110, H = W;
+  const g = new Gen(W, H, seed, eight ? 'd4' : four ? 'rot4' : 'rot2', { sandT: rng.range(0.1, 0.26), dirtT: rng.range(0.64, 0.8) });
   const water = rng.range(-0.06, 0.1), scale = W * rng.range(0.16, 0.26), hills = rng.range(0.35, 0.6);
   g.forEach((i, u, v) => {
     let e = 0.17 - water + 0.3 * g.sn(u, v, scale, 4) + 0.04 * g.sn(u, v, scale / 4, 2, 3);
@@ -711,10 +762,163 @@ function genWilds(seed, players) {
       g.applyMax(g.distPolyline([p, q], 4), (d) => (d < 2.4 ? -0.07 : -1));
     }
   }
-  if (six) { g.addStart(W * 0.5, H * 0.1); g.addStart(W * 0.88, H * 0.14); g.addStart(W * 0.88, H * 0.5); }
+  if (eight) g.addStart(W / 2 + 84 * Math.cos(Math.PI / 8), H / 2 + 84 * Math.sin(Math.PI / 8));
+  else if (six) { g.addStart(W * 0.5, H * 0.1); g.addStart(W * 0.88, H * 0.14); g.addStart(W * 0.88, H * 0.5); }
   else g.addStart(W * 0.13, H * (four ? 0.13 : rng.range(0.13, 0.5)));
   g.addStartPools();
-  g.scatterPools(six ? 12 : four ? 5 : 8, { minStart: 14, minSep: 9 });
+  g.scatterPools(eight ? 6 : six ? 12 : four ? 5 : 8, { minStart: 14, minSep: 9, tries: eight ? 900 : 400 });
+  return g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Несимметричные карты (sym 'none'). Стороны устроены по-разному, но уравновешены: у каждой есть своя
+// сильная сторона (защищённость, близкие месторождения, короткий путь к врагу, море) и слабость.
+// Раскладка задана вручную, зерно меняет только неровности рельефа, поэтому баланс не «плывёт».
+
+/** Скальная стена вдоль ломаной полушириной hw клеток */
+function rockWall(g, pts, hw, jag = 1.2, off = 4) {
+  const d = g.distPolyline(pts, hw + 6);
+  for (let i = 0; i < g.n; i++) if (d[i] !== Infinity) { const x = i % g.w, y = (i / g.w) | 0; d[i] += jag * g.sn(x + 0.5, y + 0.5, 5, 2, off); }
+  g.applyMax(d, (dd) => (dd < hw ? 0.9 : 0.9 - 0.16 * (dd - hw)));
+}
+/** Пологий проход (пандус/перевал) от a к b: высота меняется от ea к eb, полуширина hw */
+function ramp(g, a, b, hw, ea, eb) {
+  const [ax, ay] = a, [bx, by] = b, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  g.forEach((i, u, v) => {
+    const t = clamp(((u - ax) * dx + (v - ay) * dy) / L2, 0, 1);
+    const d = Math.hypot(ax + dx * t - u, ay + dy * t - v);
+    if (d > hw + 1.5) return;
+    const k = 1 - smoothstep(hw, hw + 1.5, d);
+    g.e[i] = lerp(g.e[i], lerp(ea, eb, t), k);
+  });
+}
+/** Плато: внутри ровная возвышенность level, по краю — обрыв (скалы) */
+function plateau(g, cx, cy, R, level, jag = 2.2, off = 6) {
+  g.forEach((i, u, v) => {
+    const d = Math.hypot(u - cx, v - cy) + jag * g.sn(u, v, 9, 2, off);
+    if (d < R - 1.5) g.e[i] = lerp(level, g.e[i], 0.25);
+    else if (d < R + 1.6) g.e[i] = Math.max(g.e[i], 0.86);
+    else if (d < R + 5) g.e[i] = Math.max(g.e[i], 0.86 - 0.14 * (d - R - 1.6));
+  });
+}
+const lakeProfile = (r0, r1) => (d) => -0.5 + 0.55 * smoothstep(r0, r1, d) + 0.04 * Math.max(0, d - r1);
+
+// Плато: синие — крепость на плато с одним пандусом и тайной долиной за спиной (узкое ущелье из
+// долины — чёрный ход); красные — открытая равнина, больше месторождений рядом, но подойти можно отовсюду.
+function genPlateau(seed) {
+  const W = 136, H = 104;
+  const g = new Gen(W, H, seed, 'none', { sandT: 0.3, dirtT: 0.58, baseSoil: 0.45, foot: 0.5 });
+  baseTerrain(g, { amp: 0.08, hills: 0.3, hillScale: 10, soilScale: 12 });
+  const FORT = 0.48;
+  // плато крепости
+  plateau(g, 27, 31, 21, FORT);
+  // тайная долина на севере: стена с юга и востока, вход только с плато
+  g.forEach((i, u, v) => { if (u > 44 && u < 86 && v < 17) g.e[i] = lerp(g.e[i], 0.34, 0.8); });
+  rockWall(g, [[44, 22], [60, 21], [74, 22], [87, 19], [88, 4]], 2.2, 1, 5);
+  rockWall(g, [[88, 4], [88, -2]], 2.2, 0.5, 5);
+  // пандусы: главный — к центру, задний — в долину; ущелье из долины на северо-восток
+  ramp(g, [38, 42], [49, 52], 1.8, FORT, 0.22);
+  ramp(g, [40, 21], [52, 12], 2.2, FORT, 0.34);
+  ramp(g, [82, 10], [100, 16], 1.3, 0.34, 0.26);
+  rockWall(g, [[86, 19], [98, 22], [106, 22]], 1.6, 0.8, 8);
+  // центр — пологий холм; низина красных с озерцом за спиной
+  g.applyMax(g.distPoint(70, 54, 12), (d) => 0.34 - 0.0012 * d * d);
+  g.applyMin(g.distPoint(128, 92, 14), lakeProfile(3, 8));
+  rockWall(g, [[78, 74], [84, 80]], 1.4, 1, 9); // скалы-укрытия на равнине
+  rockWall(g, [[94, 38], [100, 34]], 1.4, 1, 10);
+  // старты
+  const [A] = g.addStart(27, 31, FORT), [B] = g.addStart(110, 72);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [49, 52], [g.starts[A]]);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [70, 54], [g.starts[B]]);
+  const P = (u, v, sep = 5) => g.addPool(u, v, sep);
+  P(54, 7); P(65, 9); P(76, 8);   // тайная долина (синие)
+  P(42, 63); P(30, 70);           // юго-западный фланг под плато (ближе к синим)
+  P(98, 92); P(126, 52);          // поле у базы красных (открыто)
+  P(110, 12); P(122, 24);         // северо-восточные копи (ближе к красным, но у выхода из ущелья)
+  P(64, 51); P(72, 59);           // центральный холм
+  return g;
+}
+
+// Три дороги: северное ущелье (короткий путь синих к северным копям красных), средняя дорога по косе
+// через озеро и южная равнина с копями (красные входят прямо, синим мешает река с двумя бродами).
+// У синих — спокойный тыл с двумя копями; у красных — северное плато с копями, открытое со стороны ущелья.
+function genThreeRoads(seed) {
+  const W = 144, H = 96;
+  const g = new Gen(W, H, seed, 'none', { sandT: 0.16, dirtT: 0.72 });
+  baseTerrain(g, { amp: 0.09, hills: 0.35, hillScale: 11 });
+  // северный горный массив, сквозь него — ущелье
+  g.forEach((i, u, v) => {
+    const edge = 31 + 2.5 * g.sn(u, v, 8, 2, 3);
+    const side = Math.min(u - 31, 113 - u) + 2 * g.sn(u, v, 7, 2, 5);
+    const k = Math.min(smoothstep(-1, 2, edge - v), smoothstep(-1, 2, side));
+    if (k > 0) g.e[i] = Math.max(g.e[i], lerp(g.e[i], 0.92, k));
+  });
+  ramp(g, [24, 22], [46, 18], 1.5, 0.24, 0.3);
+  ramp(g, [46, 18], [70, 15], 1.4, 0.3, 0.32);
+  ramp(g, [70, 15], [94, 17], 1.4, 0.32, 0.3);
+  ramp(g, [94, 17], [118, 13], 1.5, 0.3, 0.26);
+  g.applyMax(g.distPoint(66, 15, 5), (d) => (d < 3.2 ? 0.32 : -1)); // расширение в ущелье под копь
+  // южный хребет отделяет равнину от средней дороги
+  rockWall(g, [[48, 64], [60, 65], [78, 63], [100, 65]], 1.8, 1.1, 6);
+  // средняя дорога: вытянутое озеро от массива до хребта, через него — песчаная коса
+  g.forEach((i, u, v) => {
+    const d = 16 * Math.pow(((u - 72) / 20) ** 4 + ((v - 46.5) / 17) ** 4, 0.25) + 1.2 * g.sn(u, v, 7, 2, 9);
+    if (d < 16.5) g.e[i] = Math.min(g.e[i], lakeProfile(14, 16.5)(d));
+  });
+  ramp(g, [52, 47], [92, 46], 1.5, 0.08, 0.08);
+  // река у синих: с хребта на юг, два брода
+  const river = [[44, 64], [40, 72], [37, 80], [38, 88], [35, 97]];
+  g.applyMin(g.distPolyline(river, 8), riverProfile(2, 4));
+  for (const [x, y] of [[39, 74], [37, 89]]) g.applyMax(g.distPolyline([[x - 6, y], [x + 6, y]], 3), (d) => (d < 2.2 ? -0.07 : -1));
+  // старты
+  const [A] = g.addStart(18, 46), [B] = g.addStart(126, 50);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [72, 46], [g.starts[A]]);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [72, 46], [g.starts[B]]);
+  const P = (u, v, sep = 5) => g.addPool(u, v, sep);
+  P(7, 24); P(10, 74);             // тыл синих
+  P(120, 10); P(132, 22);          // северное плато красных (у выхода из ущелья)
+  P(75, 15, 4);                    // в ущелье — на полпути
+  P(52, 46); P(92, 47);            // концы косы
+  P(52, 82); P(66, 88); P(86, 78); P(102, 88); // южная равнина
+  return g;
+}
+
+// Полуостров: синие — на полуострове с узким перешейком (сушей к ним подойти трудно), но свободные
+// месторождения у них на островах — нужны флот или ховеры. Красные — на материке: копей на суше больше,
+// зато побережье открыто для кораблей.
+function genPeninsula(seed) {
+  const W = 128, H = 112;
+  const g = new Gen(W, H, seed, 'none', { sandT: 0.17, dirtT: 0.74 });
+  baseTerrain(g, { amp: 0.09, hills: 0.4, hillScale: 11 });
+  const sea = (d) => -0.55 + 0.62 * smoothstep(-5, 2.5, d) + 0.03 * Math.max(0, d - 2.5);
+  g.forEach((i, u, v) => {
+    // d > 0 — суша: материк восточнее берега, полуостров (диск + перешеек)
+    const coast = u - (56 + 4 * g.sn(u, v, 14, 2, 3) + 2 * g.sn(u, v, 5, 2, 4));
+    const disc = 18 - Math.hypot(u - 23, v - 87) + 2 * g.sn(u, v, 8, 2, 6);
+    const neck = Math.min(4.5 - Math.abs(v - 87) + 1.2 * g.sn(u, v, 6, 2, 7), u - 30);
+    const d = Math.max(coast, disc, neck);
+    if (d < 6) g.e[i] = Math.min(g.e[i], sea(d));
+  });
+  // острова
+  const isl = (u, v, R, top = 0.32) => {
+    const d = g.distPoint(u, v, R * 1.6 + 6);
+    for (let i = 0; i < g.n; i++) if (d[i] !== Infinity) { const x = i % W, y = (i / W) | 0; d[i] += 1.8 * g.sn(x + 0.5, y + 0.5, 6, 3, 9); }
+    g.applyMax(d, islandProfile(R, top));
+  };
+  isl(21, 47, 9.5); isl(37, 18, 7.5); isl(8, 18, 5);
+  // холмы прикрывают базу красных с моря
+  rockWall(g, [[74, 34], [76, 44]], 1.4, 1, 8);
+  rockWall(g, [[90, 54], [98, 58]], 1.3, 1, 9);
+  const [A] = g.addStart(22, 88), [B] = g.addStart(104, 28);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [64, 87], [g.starts[A]]);
+  g.addStartPools([[1.5, 6], [1.5, -6], [-5, 3], [-5, -3]], [70, 70], [g.starts[B]]);
+  const P = (u, v, sep = 5) => g.addPool(u, v, sep);
+  P(9, 80); P(33, 99); P(12, 98);  // мыс и южный берег полуострова
+  P(18, 45); P(25, 50);            // большой остров
+  P(37, 18); P(8, 18);             // малые острова
+  P(84, 10); P(120, 58);           // материк, тыл красных
+  P(66, 40); P(64, 18);            // материк, побережье
+  P(70, 84); P(88, 72);            // у перешейка
   return g;
 }
 
@@ -726,6 +930,10 @@ export const GENERATORS = {
   four_corners: { fn: genFourCorners, move: 'land' },
   crater: { fn: genCrater, move: 'land' },
   delta: { fn: genDelta, move: 'land' },
+  eight_winds: { fn: genEightWinds, move: 'land' },
+  plateau: { fn: genPlateau, move: 'land', asym: true },
+  three_roads: { fn: genThreeRoads, move: 'land', asym: true },
+  peninsula: { fn: genPeninsula, move: 'land', asym: true },
   wilds: { fn: genWilds, move: 'land' },
 };
 

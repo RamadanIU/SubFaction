@@ -12,14 +12,18 @@ export const MAP_LIST = [
   { id: 'four_corners', name: 'Четыре угла', desc: 'Симметричная равнина на четверых: центральное озеро, ручьи с бродами, холмы.', players: 4, minPlayers: 2, size: 'L', theme: 'temperate' },
   { id: 'archipelago', name: 'Архипелаг', desc: 'Тропические острова. Без флота, авиации или ховеров к врагу не добраться.', players: 4, minPlayers: 2, size: 'L', theme: 'tropical' },
   { id: 'delta', name: 'Дельта', desc: 'Огромная равнина с рекой, рукавами дельты, заливами и островами. До шести игроков.', players: 6, minPlayers: 2, size: 'XL', theme: 'delta' },
-  { id: 'random', name: 'Случайная', desc: 'Карта генерируется по зерну: тип местности, вода и горы — каждый раз новые.', players: 6, minPlayers: 2, size: '?', theme: 'random' },
+  { id: 'eight_winds', name: 'Восемь ветров', desc: 'Восемь баз по кругу. Соседей разделяют то реки с бродами, то хребты с перевалом; в центре — озеро с богатым островом.', players: 8, minPlayers: 2, size: 'XL', theme: 'temperate' },
+  { id: 'plateau', name: 'Плато', desc: 'Несимметричная. Синие — крепость на плато: один пандус, тайная долина и узкое ущелье. Красные — открытая равнина с богатыми копями рядом.', players: 2, minPlayers: 2, size: 'M', theme: 'desert', asym: true },
+  { id: 'three_roads', name: 'Три дороги', desc: 'Несимметричная. Ущелье на севере, коса через озеро в центре и южная равнина с копями. У каждой стороны свой короткий путь и своё слабое место.', players: 2, minPlayers: 2, size: 'M', theme: 'temperate', asym: true },
+  { id: 'peninsula', name: 'Полуостров', desc: 'Несимметричная. Синие — на полуострове за узким перешейком, их запасные копи на островах. Красные — на материке: копей на суше больше, но берег открыт для флота.', players: 2, minPlayers: 2, size: 'M', theme: 'coast', asym: true },
+  { id: 'random', name: 'Случайная', desc: 'Карта генерируется по зерну: тип местности, вода и горы — каждый раз новые.', players: 8, minPlayers: 2, size: '?', theme: 'random' },
 ];
 
 const THEMES = {
   two_shores: 'temperate', isthmus: 'coast', canyon: 'desert', crater: 'volcanic',
-  four_corners: 'temperate', archipelago: 'tropical', delta: 'delta', wilds: 'temperate',
+  four_corners: 'temperate', archipelago: 'tropical', delta: 'delta', eight_winds: 'temperate', plateau: 'desert', three_roads: 'temperate', peninsula: 'coast', wilds: 'temperate',
 };
-const SIZE_OF = { two_shores: 'M', isthmus: 'S', canyon: 'M', crater: 'M', four_corners: 'L', archipelago: 'L', delta: 'XL' };
+const SIZE_OF = { two_shores: 'M', isthmus: 'S', canyon: 'M', crater: 'M', four_corners: 'L', archipelago: 'L', delta: 'XL', eight_winds: 'XL' };
 
 // Выбор подмножества стартов: максимизируем минимальное попарное расстояние, предпочитаем объединения орбит симметрии.
 function chooseStarts(starts, orbits, k) {
@@ -68,7 +72,7 @@ function orderStarts(idx, starts) {
   return out;
 }
 
-const MAX_PLAYERS = { two_shores: 2, isthmus: 2, canyon: 2, crater: 4, four_corners: 4, archipelago: 4, delta: 6 };
+const MAX_PLAYERS = { two_shores: 2, isthmus: 2, canyon: 2, crater: 4, four_corners: 4, archipelago: 4, delta: 6, eight_winds: 8 };
 
 /** createMap(mapId, seed, playerCount) -> GameMap. Неизвестный id -> первая карта. */
 export function createMap(mapId, seed = 1, playerCount = 2) {

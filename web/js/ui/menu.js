@@ -31,7 +31,7 @@ const SLOT_TYPES = [
   { v: 'closed', t: 'Закрыто' },
 ];
 const SIZE_NAMES = { S: 'Малая', M: 'Средняя', L: 'Большая', XL: 'Огромная' };
-const THEME_NAMES = { temperate: 'Умеренный', desert: 'Пустыня', arctic: 'Арктика', islands: 'Острова', archipelago: 'Архипелаг', volcanic: 'Вулкан', canyon: 'Каньон', lakes: 'Озёра', river: 'Река', continental: 'Континент', coast: 'Побережье', swamp: 'Болото' };
+const THEME_NAMES = { temperate: 'Умеренный', desert: 'Пустыня', arctic: 'Арктика', islands: 'Острова', archipelago: 'Архипелаг', volcanic: 'Вулкан', canyon: 'Каньон', lakes: 'Озёра', river: 'Река', continental: 'Континент', coast: 'Побережье', swamp: 'Болото', tropical: 'Тропики', delta: 'Дельта' };
 const botLabel = (id) => getBot(id)?.name || 'бот';
 const slotName = (type) => (type.startsWith('bot:') ? `Бот «${botLabel(type.slice(4))}»` : null);
 const DIFF_NAMES = { easy: 'лёгкий', normal: 'средний', hard: 'сложный', brutal: 'безумный', invincible: 'непобедимый' };
