@@ -128,6 +128,7 @@ function suite(kind) {
     for (const map of two) M.push({ map, seed: 11, ais: ['hard', 'easy'] });
     M.push({ map: 'four_corners', seed: 5, ais: ['hard', 'normal', 'easy', 'brutal'] });
     M.push({ map: 'archipelago', seed: 5, ais: ['hard', 'normal'] });
+    M.push({ map: 'eight_winds', seed: 5, ais: ['hard', 'normal', 'brutal', 'easy', 'hard', 'normal', 'brutal', 'hard'], max: 60 });
     return M;
   }
   for (const map of two) {
@@ -144,6 +145,7 @@ function suite(kind) {
   M.push({ map: 'four_corners', seed: 7, ais: ['hard', 'normal', 'easy', 'brutal'] });
   M.push({ map: 'crater', seed: 8, ais: ['brutal', 'easy', 'normal', 'hard'] });
   M.push({ map: 'archipelago', seed: 9, ais: ['hard', 'easy', 'normal', 'brutal'] });
+  M.push({ map: 'eight_winds', seed: 9, ais: ['brutal', 'easy', 'normal', 'hard', 'brutal', 'easy', 'normal', 'hard'], max: 60 });
   return M;
 }
 
