@@ -1,6 +1,6 @@
 // Реплей: запись снимков во время боя ИИ, прореживание длинного боя, просмотр (×4, вся карта, значки)
 // на поддельном DOM — проверка логики и стоимости кадра без браузера.
-// Запуск: node tests/ui-replay.mjs [--minutes 6]
+// Запуск: node tests/ui-replay.mjs [--minutes 6] [--map two_shores] [--players 2]
 import { Game } from '../js/core/game.js';
 import { DT } from '../js/core/constants.js';
 
@@ -8,6 +8,10 @@ let failures = 0;
 const check = (cond, msg) => { console.log(cond ? '  ✓' : '  ✗', msg); if (!cond) failures++; return !!cond; };
 const mi = process.argv.indexOf('--minutes');
 const MINUTES = mi > 0 ? +process.argv[mi + 1] : 6;
+const argv = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
+const MAP = argv('map', 'two_shores'), NP = +argv('players', 2);
+const NAMES = ['Альфа', 'Браво', 'Чарли', 'Дельта', 'Эхо', 'Фокстрот', 'Гольф', 'Отель'];
+const DIFFS = ['hard', 'brutal', 'normal', 'hard', 'brutal', 'normal', 'hard', 'easy'];
 
 // ---------------------------------------------------------------- поддельный DOM (только то, что нужно плееру)
 const stats = { drawImage: 0, arc: 0 };
@@ -65,8 +69,8 @@ const { StatsRecorder } = await import('../js/ui/stats.js');
 const { statsData, statsCsv } = await import('../js/ui/exports.js');
 
 // ---------------------------------------------------------------- запись
-console.log(`\n[запись: бой ИИ, ${MINUTES} мин, карта two_shores]`);
-const game = new Game({ mapId: 'two_shores', seed: 11, localPlayer: -1, players: [{ name: 'Альфа', ai: 'hard' }, { name: 'Браво', ai: 'brutal' }] });
+console.log(`\n[запись: бой ИИ, ${MINUTES} мин, карта ${MAP}, игроков ${NP}]`);
+const game = new Game({ mapId: MAP, seed: 11, localPlayer: -1, players: NAMES.slice(0, NP).map((name, i) => ({ name, ai: DIFFS[i] })) });
 const rec = new ReplayRecorder(game).attach();
 const sstats = new StatsRecorder(game).attach();
 const glog = new GameLog(game).attach();
@@ -102,7 +106,7 @@ check(checked > 3 && mismatch === 0, `снимки совпадают с мир�
 check(recMs < simMs * 0.05, 'запись дешевле 5% симуляции');
 check(mb < 0.2 * MINUTES + 1, `объём разумный: ${mb.toFixed(2)} МБ за ${MINUTES} мин`);
 check((rec.nEv > 0 && rec.nHeat > 0) || MINUTES < 5, 'гибели и места боёв записаны');
-check(data.header.players.length === 2 && data.header.types.length > 10 && data.header.pools.length > 0, 'заголовок: игроки, типы, месторождения');
+check(data.header.players.length === NP && data.header.types.length > 10 && data.header.pools.length > 0, 'заголовок: игроки, типы, месторождения');
 let bld = 0;
 for (let j = 0; j < data.fCnt[0]; j++) if (data.rFlags[data.fOff[0] + j] & F_BUILDING) bld++;
 check(bld >= 2, 'в первом снимке есть стартовые здания');
@@ -146,7 +150,7 @@ console.log('\n[статистика и лог]');
 {
   const fakeSession = { game, stats: sstats };
   const sd = statsData(fakeSession);
-  check(sd.players.length === 2 && sd.times.length > 10 && sd.players[0].series.credits.length === sd.times.length, `статистика: ${sd.times.length} замеров, хроника ${sd.chronicle.length}`);
+  check(sd.players.length === NP && sd.times.length > 10 && sd.players[0].series.credits.length === sd.times.length, `статистика: ${sd.times.length} замеров, хроника ${sd.chronicle.length}`);
   const json = JSON.stringify(sd);
   check(json.length > 1000 && JSON.parse(json).map.seed === game.seed, 'статистика сериализуется в JSON');
   const csv = statsCsv(fakeSession);
