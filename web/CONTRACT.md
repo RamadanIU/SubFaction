@@ -10,6 +10,7 @@
 ## Запуск
 - `cd web && python3 -m http.server 8080` → http://localhost:8080
 - Headless-проверка: `node tests/smoke.mjs <mapId> <ticks>`
+- Онлайн (статика + WebSocket на одном порту): `cd web && npm run online` → http://localhost:8080
 - Playwright и Chromium установлены (`require('playwright')`, `chromium.launch()` без опций).
 
 ## Структура и владельцы
@@ -22,6 +23,7 @@
 | `js/ai/*` | «ИИ» |
 | `index.html`, `css/*`, `js/main.js`, `js/ui/*`, `js/render/renderer.js`, `js/render/camera.js`, `js/audio/*`, `manifest.webmanifest`, `sw.js`, `icons/*` | «Интерфейс» |
 | `js/bots/*`, `bots/*`, `tools/gen-bot-docs.mjs`, `tools/BOT_API.template.md`, `BOT_API.md` (генерируется) | «Боты» |
+| `js/net/*` (без DOM), `server/*` (Node, без npm-зависимостей), `js/ui/online.js`, `js/ui/netplay.js` | «Онлайн» |
 | `tests/*` | все (свои файлы с префиксом: `tests/world-*.mjs`, `tests/sim-*.mjs`, `tests/ai-*.mjs`, `tests/ui-*.mjs`) |
 
 Агенты работают одновременно в одном дереве. Правьте только свои файлы. Код всегда держите загружаемым (без синтаксических ошибок) — другие тестируют на живом дереве. Нужна правка чужого API — опишите её в итоговом отчёте, а у себя сделайте защитный код (`?.`, проверки).
@@ -186,6 +188,30 @@ drawProjectiles(ctx, game); drawEffects(ctx, game)
 getIcon(type, colorIndex, size) -> HTMLCanvasElement   // иконка для кнопок
 ```
 Камера (`render/camera.js`): `x, y, zoom, viewW, viewH, dpr`, `toWorld, toScreen, bounds(), applyTo(ctx), centerOn`.
+
+## Онлайн и детерминизм
+Онлайн — детерминированный lockstep: все клиенты считают одну и ту же симуляцию, по сети идут только приказы.
+**Правила для симуляции, мира, ИИ и ботов (иначе онлайн рассинхронизируется):**
+- случайность только через `game.rng` / RNG с зерном от `game.seed` (не `Math.random`), время только через `game.tick`/`game.time`
+  (не `Date.now`/`performance.now`; замеры времени допустимы лишь для статистики и не должны влиять на решения);
+- бюджеты работы — в единицах работы (узлы A* и т.п.), не в миллисекундах; порядок обхода — по массивам/Map (порядок вставки);
+- интерфейс, рендер и звук не меняют состояние игры и не трогают `game.rng`; все действия игрока — только `game.issue`
+  (через `Controller.issue`, который в онлайне отправляет приказ на сервер);
+- `game.localPlayer` влияет только на отображение (уведомления, `e.detected`), не на ход боя.
+
+Модули:
+- `server/online-server.mjs` — `startServer({port, host, root, turnMs, quiet}) -> {port, close(), stats()}`: статика папки `web/`,
+  `/health`, WebSocket `/ws` (`server/ws.mjs` — RFC 6455 на `http`/`crypto`), комнаты и лобби, рассылка ходов, ожидание
+  отстающих, сверка отпечатков. Симуляцию не считает. Протокол описан в шапке файла.
+- `js/net/client.js` — `NetClient` (`connect(url, {name, version})`, `send`, `on(type, fn)`, `close`), `defaultServerUrl()`,
+  `normalizeServerUrl(input)`, `onlineVersion()` (версия игры + отпечаток данных).
+- `js/net/lockstep.js` — `Lockstep(game, {turnTicks, syncEvery, onSync, onStep, onError})`: `push(n, cmds)`, `available()`,
+  `step()`, `drain()`; ход n — тики n·T+1…(n+1)·T, приказы хода выполняются перед его первым тиком.
+  `applyNetCommand(game, pid, cmd)` — приказ из сети, включая служебные `_leave {mode:'ai'|'idle'}` и `_surrender`.
+- `js/net/hash.js` — `stateHash(game)` (отпечаток состояния), `dataFingerprint(units, maps)`.
+- `js/ui/online.js` — экран «Онлайн» (`OnlineLobby`), `js/ui/netplay.js` — `NetPlay`: цикл ходов в сессии.
+  `new Session(app, cfg, {net: {client, you, turnTicks, onLeave}})` — онлайн-бой; без `net` поведение прежнее.
+- Проверка: `tests/online-test.mjs`.
 
 ## ИИ (`js/ai/ai.js`)
 `export class AIController { constructor(game, playerId, difficulty); update(dt) }` — вызывается каждый тик, сам себя троттлит. Читает состояние только через публичные поля и видимость своей команды (бонусов к доходу нет ни на одной сложности, «видеть всё» тоже нельзя). Приказы — только через `game.issue`.
