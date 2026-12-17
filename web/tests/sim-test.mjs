@@ -5,6 +5,7 @@ import { TILE } from '../js/core/constants.js';
 import {
   canConstruct, canProduce, isIdle, getFactoriesFor, findBuildSpot, unitCost,
 } from '../js/sim/index.js';
+import { factionPower, INCOME_WEIGHT } from '../js/ui/power.js';
 
 let pass = 0, fail = 0;
 const results = [];
@@ -473,6 +474,33 @@ test('ПРО: автоматический перехват ядерной ра�
   ok(ev.includes('int') && !ev.includes('det'), `ракета перехвачена (${ev})`);
   ok(anti.ammo === 9, `израсходован 1 перехватчик (${anti.ammo})`);
   ok(!hqB.dead, 'ЦК цел');
+});
+
+test('сила фракций: здания + армия + запас + доход×10, выбывшие пропадают', () => {
+  const g = new Game({ mapId: 'four_corners', seed: 5, players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], fog: false });
+  g.step();
+  const exp = (pid) => {
+    let v = 0;
+    for (const e of g.list) if (!e.dead && e.owner === pid && !e.def.isAmmo) v += e.def.isBuilding ? e.def.cost * e.built : e.def.cost;
+    const p = g.players[pid];
+    return v + p.credits + p.income * INCOME_WEIGHT;
+  };
+  let r = factionPower(g);
+  ok(r.list.length === 3, 'три живые фракции');
+  ok(r.list.every((x) => Math.abs(x.value - exp(x.id)) < 1e-6), 'значение = здания + армия + запас + доход×10');
+  ok(Math.abs(r.list.reduce((s, x) => s + x.share, 0) - 1) < 1e-9, 'доли в сумме 100%');
+  ok(r.list[0].income > 0 && r.list[0].value > r.list[0].credits + r.list[0].buildings + r.list[0].army, 'доход учитывается');
+  const a0 = r.list.find((x) => x.id === 0).value;
+  g.players[0].credits += 10000;
+  r = factionPower(g);
+  ok(Math.abs(r.list.find((x) => x.id === 0).value - a0 - 10000) < 1e-6, 'запас денег увеличивает силу');
+  // выбывание: у B не осталось зданий и строителей — сразу пропадает с полосы, даже с деньгами
+  for (const e of g.list) if (e.owner === 1) g.kill(e, null);
+  g.players[1].credits = 99999;
+  g.checkVictory();
+  r = factionPower(g);
+  ok(g.players[1].defeated && r.list.length === 2 && !r.list.some((x) => x.id === 1), 'выбывшая фракция исключена полностью');
+  ok(Math.abs(r.list.reduce((s, x) => s + x.share, 0) - 1) < 1e-9, 'оставшиеся делят 100%');
 });
 
 test('производительность: 500 юнитов', () => {

@@ -366,18 +366,32 @@ body.strategic-view #spec-bar, body.strategic-view #place-ctl, body.strategic-vi
   opacity: 0; visibility: hidden; pointer-events: none;
 }
 #strat-hint {
-  display: none; top: calc(10px + var(--sat)); left: 50%; transform: translateX(-50%);
+  display: none; top: calc(30px + var(--sat)); left: 50%; transform: translateX(-50%);
   align-items: center; gap: .5rem; padding: 4px 4px 4px 14px; border-radius: 999px !important;
   font-size: .8rem; white-space: nowrap; z-index: 6;
 }
 #strat-hint span { font-weight: 800; letter-spacing: .02em; }
 #strat-hint small { color: var(--muted); }
 #strat-hint .hb { border-radius: 999px; min-width: 34px; font-size: 1.05rem; font-weight: 800; }
+/* полоса силы фракций: доли зданий+армии+запаса+дохода×10 (js/ui/power.js) */
+#power-bar {
+  display: none; top: calc(8px + var(--sat)); left: calc(12px + var(--sal)); right: calc(12px + var(--sar));
+  height: 14px; border-radius: 999px; overflow: hidden; z-index: 6;
+  background: rgba(8,12,20,.55); box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 2px 10px rgba(0,0,0,.45);
+}
+body.strategic-view #power-bar { display: flex; animation: strat-in .3s ease; }
+.pw-seg {
+  flex: 1 1 0; min-width: 3px; height: 100%; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; white-space: nowrap; font-size: .62rem; font-weight: 800; line-height: 1; color: #fff;
+  text-shadow: 0 1px 2px rgba(0,0,0,.8); font-variant-numeric: tabular-nums; transition: flex-grow .6s ease;
+}
+.pw-seg + .pw-seg { box-shadow: inset 1px 0 0 rgba(0,0,0,.55); }
+.pw-seg.me { background-image: linear-gradient(rgba(255,255,255,.22), rgba(255,255,255,0) 60%); }
 body.strategic-view #strat-hint { display: flex; animation: strat-in .3s ease, strat-dim 1s ease 3.5s forwards; }
 body.strategic-view #strat-hint:hover { opacity: 1 !important; }
 @keyframes strat-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes strat-dim { to { opacity: .45; } }
-body.strategic-view #toasts { top: calc(52px + var(--sat)); }
+body.strategic-view #toasts { top: calc(80px + var(--sat)); }
 body.lay-port.strategic-view #strat-hint small { display: none; }
 body.lay-port.strategic-view #mode-banner { bottom: calc(12px + var(--sab)); }
 body.lay-land.strategic-view #toasts, body.lay-land.strategic-view #mode-banner { left: 50%; transform: translateX(-50%); }

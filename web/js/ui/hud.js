@@ -7,6 +7,7 @@ import {
 import { MODE_TEXT } from './controller.js';
 import { ICONS } from './icons.js';
 import { settings, vibrate } from './settings.js';
+import { factionPower, INCOME_WEIGHT } from './power.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -27,6 +28,7 @@ export class Hud {
       idle: $('idle-badge'), toolBox: $('tool-box'), toolAmove: $('tool-amove'),
       mmToggle: $('mm-toggle'), dockMin: $('dock-min'), placeUndo: $('place-undo'), placePlan: $('place-plan'),
       modePlan: $('mode-plan'), spec: $('spec-bar'), modeUndo: $('mode-undo'), modeDone: $('mode-done'),
+      power: $('power-bar'),
     };
     this.cache = {};            // последние записанные значения (чтобы не трогать DOM зря)
     this.t = 0;
@@ -54,6 +56,8 @@ export class Hud {
     this.toastList = []; this.toastMap.clear();
     this.el.banner.hidden = true; this.el.place.hidden = true; this.el.tip.hidden = true;
     this.el.spec.hidden = true; this.el.spec.innerHTML = ''; this.spec = null;
+    if (this.el.power) this.el.power.innerHTML = '';
+    this.pw = null;
   }
 
   build() {
@@ -234,6 +238,7 @@ export class Hud {
     if (!force && now - this.t < 125) return;
     this.t = now;
     const game = this.game, ctrl = this.ctrl, p = game.players[ctrl.pid];
+    this.updatePower(now, force);
     if (!p) { this.updateSpectator(); return; }
     ctrl.prune();
     // верхняя панель
@@ -279,6 +284,47 @@ export class Hud {
     this.renderSel();
     this.renderAct();
     if (settings.showFps) this.el.fps.hidden = false;
+  }
+
+  // ------------------------------------------------------------ полоса силы фракций (стратегический обзор)
+  /** Одна линия наверху: доли сил всех живых фракций их цветами. Выбывшие пропадают с полосы. */
+  updatePower(now, force) {
+    const el = this.el.power;
+    if (!el || !this.s.strategicView) return;
+    if (!force && this._pwT && now - this._pwT < 400) return;
+    this._pwT = now;
+    const { list } = factionPower(this.game);
+    const pw = this.pw || (this.pw = new Map()); // id -> {seg, sig}
+    const me = this.ctrl.spectator ? null : this.ctrl.pid;
+    const alive = new Set(list.map((r) => r.id));
+    for (const [id, r] of pw) if (!alive.has(id)) { r.seg.remove(); pw.delete(id); }
+    const labels = [];
+    for (const r of list) {
+      let row = pw.get(r.id);
+      if (!row) {
+        const seg = document.createElement('div');
+        seg.className = 'pw-seg';
+        seg.style.background = r.color;
+        row = { seg, sig: '' };
+        pw.set(r.id, row);
+      }
+      // порядок сегментов — по id игрока (цвета не «прыгают»)
+      if (el.children[labels.length] !== row.seg) el.insertBefore(row.seg, el.children[labels.length] || null);
+      const pct = r.share * 100;
+      const txt = pct >= 1 ? Math.round(pct) + '%' : '<1%';
+      const sig = pct.toFixed(1) + '|' + Math.round(r.value) + '|' + (r.id === me);
+      labels.push(`${r.name} ${txt}`);
+      if (sig === row.sig) continue;
+      row.sig = sig;
+      row.seg.style.flexGrow = String(Math.max(r.share, 0.0001));
+      row.seg.textContent = pct >= 7 ? txt : '';
+      row.seg.classList.toggle('me', r.id === me);
+      row.seg.title = `${r.name}: ${txt} силы (${fmtNum(r.value)})\n`
+        + `Здания: ${fmtNum(r.buildings)} · Армия: ${fmtNum(r.army)}\n`
+        + `Запас: ${fmtNum(r.credits)} · Доход: +${Math.round(r.income)}/с ×${INCOME_WEIGHT} = ${fmtNum(r.income * INCOME_WEIGHT)}`;
+    }
+    const aria = 'Сила фракций: ' + labels.join(', ');
+    if (aria !== this.cache.pwAria) { this.cache.pwAria = aria; el.setAttribute('aria-label', aria); }
   }
 
   // ------------------------------------------------------------ наблюдение (битва ИИ)
