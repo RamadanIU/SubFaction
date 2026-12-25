@@ -163,7 +163,7 @@ function dijkstra(move, sx, sy, dang, w, R = 0) { // w — цена единиц
   while (HEAP_K.length) {
     const k0 = HEAP_K[0], c = HEAP_V[0], lk = HEAP_K.pop(), lv = HEAP_V.pop(), m = HEAP_K.length;
     if (m) { let i = 0; for (;;) { let l = 2 * i + 1; if (l >= m) break; if (l + 1 < m && HEAP_K[l + 1] < HEAP_K[l]) l++; if (HEAP_K[l] >= lk) break; HEAP_K[i] = HEAP_K[l]; HEAP_V[i] = HEAP_V[l]; i = l; } HEAP_K[i] = lk; HEAP_V[i] = lv; }
-    if (k0 > dist[c] + 1e-4) continue;
+    if (k0 > dist[c] + (k0 < 2048 ? 1e-4 : k0 * 2.4e-7)) continue; // dist — одинарной точности: на больших значениях допуск растёт
     const cx = c % GW, cy = (c / GW) | 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
@@ -171,7 +171,7 @@ function dijkstra(move, sx, sy, dang, w, R = 0) { // w — цена единиц
       const i = y * GW + x; if (!pass[i]) continue;
       if (dx && dy && (!pass[cy * GW + x] || !pass[y * GW + cx])) continue;
       const nd = k0 + (dx && dy ? 1.414 : 1) * (1 + dang[i] * w);
-      if (nd < dist[i] - 1e-4) { dist[i] = nd; par[i] = c; push(nd, i); }
+      if (nd < dist[i] - (nd < 2048 ? 1e-4 : nd * 2.4e-7)) { dist[i] = nd; par[i] = c; push(nd, i); }
     }
   }
   return { dist, par, s };
