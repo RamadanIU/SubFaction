@@ -1,7 +1,7 @@
 // ПОБЕДИТЕЛЬ — бот для Steel Front (Bot API v1). Рабочая версия.
 const BOT_NAME = 'Победитель';
 const DEBUG = false;
-const P = { cov: 270, hw: 0.4, cv2: 1, grp: 0, grpT: 45, wA: 10, pl: 99, plT: 90, plS: 2, lone: 0.5, hl: 0.85, iL: 10, zaK: 450, zaS: 1300, zaM: 26, ld: 1, ldL: 4500, ldT: 22, ldI: 0, sH: 5, sF: 3, bz: 1, gn: 1, gnB: 1, dr2: 1, sq: 1, sqV: 6000, sqM: 8000, sqN: 5, clF: 0.4, kf: 1, rb: 8, rsq: 3, rbL: 2300, uf: 1, c6: 0, g1: 0, g2: 1, g3: 1, g4: 0, g5: 0, g6: 1, g7: 1, mvB: 12, wvB: 0.3, objM: 0.02, airK: 1.2, cl: 1, mobR: 1300, rlF: 0.22, c5: 18, pxL: 4500, flee: 1, fl1: 16, bmE: 16, bmT: 200, facB: 10, nbB: 4, upF: 1, emB: 1.0, upK: 40, c0: 5, c1: 6, c2: 8, c3: 11, c4: 14, dropL: 4500, dR: 1000, gT: 3, drop: 1, dN: 4, iA1: 60, naa: 1, rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 0.4, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, hiB: 0.6, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
+const P = { t2f: 0.6, t2w: 999, ml: 0, cov: 270, hw: 0.4, cv2: 1, grp: 0, grpT: 45, wA: 10, pl: 99, plT: 90, plS: 2, lone: 0.5, hl: 0.85, iL: 10, zaK: 450, zaS: 1300, zaM: 26, ld: 1, ldL: 4500, ldT: 22, ldI: 0, sH: 5, sF: 3, bz: 1, gn: 1, gnB: 1, dr2: 1, sq: 1, sqV: 6000, sqM: 8000, sqN: 5, clF: 0.4, kf: 1, rb: 8, rsq: 3, rbL: 2300, uf: 1, c6: 0, g1: 0, g2: 1, g3: 1, g4: 0, g5: 0, g6: 1, g7: 1, mvB: 12, wvB: 0.3, objM: 0.02, airK: 1.2, cl: 1, mobR: 1300, rlF: 0.22, c5: 18, pxL: 4500, flee: 1, fl1: 16, bmE: 16, bmT: 200, facB: 10, nbB: 4, upF: 1, emB: 1.0, upK: 40, c0: 5, c1: 6, c2: 8, c3: 11, c4: 14, dropL: 4500, dR: 1000, gT: 3, drop: 1, dN: 4, iA1: 60, naa: 1, rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 1, artL: 3, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, hiB: 0.6, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
 
 // ------------------------------------------------------------------ состояние матча
 let A = null, U = null;
@@ -566,15 +566,15 @@ function production() { // true — не хватило денег на жела
   for (const f of ready) if (f.type.startsWith('shipyard') && slot(f) && have('submarine') < (S.navyN || 0)) { if (canStart(600, 0.5)) order(f, 'submarine'); else wish = true; }
   // ---------- земля
   const F = ready.filter((f) => f.type.startsWith('land_factory')), nT2 = F.filter((f) => f.type === 'land_factory_t2' || f.upgrading).length;
-  const wantT2 = LAND ? (INC >= P.t2 && F.length >= 2 && S.myV > S.need * 0.8 ? 1 : 0) + (INC >= 150 ? 1 : 0) + (INC >= 200 ? 2 : 0) + (INC >= 280 ? 12 : 0) : 0, upL = F.filter((f) => f.upgrading).length;
-  if (nT2 < wantT2 && upL < 1 + Math.floor(Math.max(0, CR - 1500) / 2500)) { const f = F.filter((q) => q.type === 'land_factory' && !q.upgrading).sort((p, q) => p.queue.length - q.queue.length)[0]; if (f && canStart(1400, 0.6)) { for (const q of f.queue) A.cancel(f.id, q.type); if (A.upgrade(f.id)) { f.upgrading = { progress: 0 }; spend('a', 1400); } } }
+  const wantT2 = LAND ? (INC >= P.t2 && F.length >= 2 && (S.myV > S.need * 0.8 || INC >= P.t2w) ? 1 : 0) + (INC >= 150 ? 1 : 0) + (INC >= 200 ? 2 : 0) + (INC >= 280 ? 12 : 0) : 0, upL = F.filter((f) => f.upgrading).length;
+  if (nT2 < wantT2 && upL < 1 + Math.floor(Math.max(0, CR - 1500) / 2500)) { const f = F.filter((q) => q.type === 'land_factory' && !q.upgrading).sort((p, q) => p.queue.length - q.queue.length)[0]; if (f && canStart(1400, P.t2f)) { for (const q of f.queue) A.cancel(f.id, q.type); if (A.upgrade(f.id)) { f.upgrading = { progress: 0 }; spend('a', 1400); } } }
   for (const f of F) if (slot(f)) {
-    const lt = have('light_tank'), ht = have('heavy_tank'), ar = have('artillery'), za = have('aa_vehicle'); let t = f.type === 'land_factory_t2' ? 'heavy_tank' : 'light_tank';
+    const lt = have('light_tank'), ht = have('heavy_tank'), ar = have('artillery') + have('mlrs') * 1.7, za = have('aa_vehicle'); let t = f.type === 'land_factory_t2' ? 'heavy_tank' : 'light_tank';
     if ((made.scout_buggy || 0) < (S.px ? P.nb : P.nbB) && T < 200) t = 'scout_buggy';
     else if (P.rb && LAND && T >= 150 && T < 900 && S.len > P.rbL && have('scout_buggy') < P.rb && S.foeV < Math.max(1300, S.myV * 0.5) && softN() >= 3 && (made.rb || 0) < 30) { t = 'scout_buggy'; made.rb = (made.rb || 0) + 1; }
     else if (P.gnB && LAND && (S.nestN || 0) >= 3 && T < 600 && armed.some((r) => isLong(r.type)) && have('scout_buggy') < Math.min(10, 4 + 2 * armed.filter((r) => isLong(r.type)).length)) t = 'scout_buggy';
     else if (airV + eInt > 0 && za < Math.min(P.zaM, Math.ceil(S.eAir / (S.eAir > 2500 ? P.zaK : 700)) + 1)) t = 'aa_vehicle';
-    else if (lt + ht * 3 >= 4 && ar < (lt + ht * 3) * P.art) t = 'artillery';
+    else if (lt + ht * 3 >= 4 && ar < (lt + ht * 3) * (S.px && T < 420 ? P.art : P.artL)) t = P.ml && f.type === 'land_factory_t2' ? 'mlrs' : 'artillery';
     if (!canStart(U[t].cost, 0.5)) { wish = true; continue; }
     order(f, t);
   }
