@@ -354,6 +354,7 @@ body.touch .field.text input { min-height: var(--tap); }
 .bot-item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-item small { color: var(--muted); font-size: .75rem; }
 .bot-item .bad { color: #ff9c9c; }
+.bots-io-title { margin: 1rem 0 .5rem; font-size: .9rem; color: var(--muted); }
 .bots-steps { margin: 0 0 .9rem; padding-left: 1.2rem; line-height: 1.45; color: #c9d4e3; font-size: .92rem; }
 .bots-steps li { margin-bottom: .35rem; }
 .bot-code { display: block; width: 100%; min-height: 320px; height: 46vh; resize: vertical; margin-top: .6rem; padding: .7rem .8rem; border-radius: 12px;

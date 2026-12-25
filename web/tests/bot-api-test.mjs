@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Game } from '../js/core/game.js';
 import { compileBot, validateBot } from '../js/bots/runner.js';
+import { listBots, getBot, saveBot, exportBots, importBots } from '../js/bots/store.js';
 import { canSee } from '../js/sim/common.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,6 +23,40 @@ ok(!validateBot('return { init() {} };').ok, 'без update — ошибка');
 ok(!validateBot('return {').ok, 'синтаксическая ошибка распознаётся');
 ok(validateBot('const BOT_NAME = "X"; function update(){}').name === 'X', 'BOT_NAME читается');
 ok(compileBot('return { update(){ return typeof window + typeof document + typeof fetch + typeof globalThis; } };')().update() === 'undefinedundefinedundefinedundefined', 'глобальные объекты затенены');
+
+// ---------- экспорт и импорт всех ботов одним файлом
+{
+  const mem = new Map(); let quota = Infinity;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => { if (v.length > quota) throw new Error('QuotaExceededError'); mem.set(k, v); },
+  } });
+  const names = () => listBots().map((b) => b.name).join('|');
+  const throws = (text) => { try { importBots(text); return null; } catch (err) { return err.message; } };
+  const A = 'function update(api) { /* «Ёж» \u2028 <b> \\ */ }\n', B = 'return { update() {} };';
+  saveBot({ name: 'А', code: A }); saveBot({ name: 'Б', code: B }); saveBot({ name: 'Битый', code: 'return {' });
+  const before = listBots(), file = exportBots();
+  let r = importBots(file);
+  ok(r.added === 0 && r.skipped === 3 && names() === 'А|Б|Битый', 'импорт: повторный импорт ничего не дублирует');
+  mem.clear();
+  r = importBots('\uFEFF' + file);
+  const after = listBots();
+  ok(r.added === 3 && r.bad === 0 && before.every((b, i) => ['name', 'code', 'created', 'updated'].every((k) => b[k] === after[i][k])), 'импорт: в пустом браузере боты восстановлены полностью');
+  ok(new Set(after.map((b) => b.id)).size === 3, 'импорт: id уникальны');
+  saveBot({ id: after[0].id, name: 'А', code: B });
+  r = importBots(file);
+  ok(r.added === 1 && r.skipped === 2 && getBot(after[0].id).code === B && names() === 'А|Б|Битый|А (2)', 'импорт: изменённый бот не перезаписан, версия из файла — «А (2)»');
+  r = importBots(file);
+  ok(r.added === 0 && names() === 'А|Б|Битый|А (2)', 'импорт: «А (2)» повторно не добавляется');
+  r = importBots(JSON.stringify({ format: 'steelfront-bots', version: 1, bots: [null, { name: 'x' }, { name: 'y', code: ' ' }, { code: A, created: 'x', updated: 1e300 }] }));
+  ok(r.added === 1 && r.bad === 3 && !isNaN(new Date(listBots().at(-1).updated)), 'импорт: повреждённые записи пропущены, остальные добавлены');
+  const snap = mem.get('steelfront.bots.v1');
+  ok(['', 'return {}', '[]', '{}', 'null', '{"format":"steelfront-bots"}'].every((t) => /не файл экспорта/.test(throws(t))), 'импорт: чужой файл отклонён');
+  ok(/более новой версии/.test(throws('{"format":"steelfront-bots","version":99,"bots":[]}')), 'импорт: файл более новой версии отклонён');
+  quota = snap.length;
+  ok(/переполнено/.test(throws(JSON.stringify({ format: 'steelfront-bots', version: 1, bots: [{ name: 'Большой', code: '//' + 'x'.repeat(5000) }] }))) && mem.get('steelfront.bots.v1') === snap, 'импорт: при переполнении хранилища список не меняется');
+  delete globalThis.localStorage;
+}
 
 // ---------- полный прогон API внутри матча
 const probe = `

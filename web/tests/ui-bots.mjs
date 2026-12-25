@@ -1,10 +1,11 @@
-// E2E экрана «Боты»: добавить пример, проверить и сохранить код, выбрать бота в схватке, запустить бой
+// E2E экрана «Боты»: добавить пример, проверить и сохранить код, экспорт и импорт всех ботов, выбрать бота в схватке, запустить бой
 // (против себя и в режиме наблюдения), загрузить документацию. Запуск: node tests/ui-bots.mjs [--shots dir]
 import { createRequire } from 'module';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -17,6 +18,8 @@ const BASE = `http://127.0.0.1:${PORT}/?nosw`;
 const shotsIdx = process.argv.indexOf('--shots');
 const SHOTS = shotsIdx > 0 ? process.argv[shotsIdx + 1] : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-bots-'));
 
 let failures = 0;
 const check = (cond, msg) => { console.log(cond ? '  ✓' : '  ✗', msg); if (!cond) failures++; return !!cond; };
@@ -53,7 +56,33 @@ async function run(dev, label) {
   await page.click('[data-action="bot-save"]');
   await page.waitForFunction(() => document.querySelectorAll('#bots-list .bot-item').length === 2);
   check(true, 'второй бот сохранён');
+  // экспорт всех ботов одним файлом и импорт в чистый браузер
+  const io = () => page.textContent('#bots-io-status');
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('steelfront.bots.v1') || '[]').map((b) => [b.name, b.code]));
+  const orig = await stored();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="bots-export"]')]);
+  const file = path.join(tmp, label + '-' + dl.suggestedFilename());
+  await dl.saveAs(file);
+  await page.waitForFunction(() => document.querySelector('#bots-io-status').textContent);
+  check(/\.json$/.test(file) && JSON.parse(fs.readFileSync(file, 'utf8')).bots.length === 2 && /Ботов в файле: 2\.$/.test(await io()), `экспорт: ${dl.suggestedFilename()} · ${await io()}`);
   await shot(page, label + '-bots');
+  await page.evaluate(() => localStorage.removeItem('steelfront.bots.v1'));
+  await page.reload();
+  await page.click('[data-go="bots"]');
+  await page.waitForSelector('[data-screen="bots"].active');
+  await page.click('[data-action="bots-export"]');
+  check(/нечего/.test(await io()), 'экспорт без ботов: ' + await io());
+  const importFile = async (f, re) => {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="bots-import"]')]);
+    await fc.setFiles(f);
+    await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('#bots-io-status').textContent), re.source, { timeout: 5000 }).catch(() => {});
+    check(re.test(await io()), 'импорт: ' + await io());
+  };
+  await importFile(file, /Добавлено ботов: 2\./);
+  check(await page.locator('#bots-list .bot-item').count() === 2 && JSON.stringify(await stored()) === JSON.stringify(orig), 'имена и код ботов совпали с исходными');
+  await importFile(file, /Добавлено ботов: 0, уже были: 2\./);
+  await importFile(path.join(ROOT, 'bots/example-bot.js'), /не файл экспорта ботов/);
+  check((await stored()).length === 2, 'чужой файл список не изменил');
   // документация доступна
   const doc = await page.evaluate(async () => { const r = await fetch('BOT_API.md'); return r.ok ? (await r.text()).length : 0; });
   check(doc > 50000, `BOT_API.md отдаётся (${doc} байт)`);
@@ -102,6 +131,7 @@ try {
 } finally {
   await browser.close();
   server.kill();
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log(failures ? `\n${failures} проверок не прошло` : '\nВсе проверки пройдены');
 process.exit(failures ? 1 : 0);

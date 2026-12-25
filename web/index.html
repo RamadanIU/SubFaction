@@ -186,6 +186,13 @@
           <label class="mbtn slim ghost file-btn">Загрузить .js<input type="file" id="bot-file" accept=".js,.txt,.mjs,text/javascript,text/plain" hidden></label>
           <button class="mbtn slim ghost" data-action="bot-example">Добавить пример</button>
         </div>
+        <h4 class="bots-io-title">Все боты одним файлом</h4>
+        <div class="upd-btns">
+          <button class="mbtn slim" data-action="bots-export">⤓ Экспорт ботов</button>
+          <button class="mbtn slim" data-action="bots-import">⤒ Импорт ботов</button>
+          <input type="file" id="bots-file" accept=".json,application/json" hidden>
+        </div>
+        <div id="bots-io-status" class="upd-status" role="status"></div>
       </div>
       <div class="glass panel bots-doc-panel">
         <h3>Как сделать бота</h3>

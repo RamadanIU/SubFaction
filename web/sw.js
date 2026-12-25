@@ -2,7 +2,7 @@
 // Стратегия: HTML (навигация) — сначала сеть, при ошибке — кэш; остальное — кэш с фоновым обновлением
 // (stale-while-revalidate). Новые модули, добавленные другими частями игры, кэшируются при первой загрузке.
 // Версия из GitHub (Настройки → Обновление, js/ui/updater.js) лежит в кэше GH_CACHE и отдаётся раньше всего.
-const VERSION = 'sf-v8';
+const VERSION = 'sf-v9';
 const CACHE = 'steelfront-' + VERSION;
 const GH_CACHE = 'sfgh-live'; // не начинается с 'steelfront-' — переживает смену версии SW
 let ghOn = null;              // Promise<boolean>: есть ли установленная версия из GitHub
