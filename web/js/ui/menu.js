@@ -13,7 +13,7 @@ import { downloadBlob, statsData, statsCsv } from './exports.js';
 import { APP_VERSION } from '../core/version.js';
 import { ReplayPlayer } from './replayPlayer.js';
 import * as Upd from './updater.js';
-import { listBots, getBot, saveBot, deleteBot } from '../bots/store.js';
+import { listBots, getBot, saveBot, deleteBot, exportBots, importBots } from '../bots/store.js';
 import { validateBot } from '../bots/runner.js';
 import { OnlineLobby } from './online.js';
 
@@ -87,7 +87,7 @@ export class App {
   show(name) {
     $$('#menu .screen').forEach((s) => s.classList.toggle('active', s.dataset.screen === name));
     if (name === 'skirmish') this.renderSkirmish();
-    if (name === 'bots') this.renderBots();
+    if (name === 'bots') { this.renderBots(); this.botsIoStatus(''); }
     if (name === 'online') this.online.render();
     if (name === 'settings') { this.syncSettingsForm(); this.syncUpdater(); }
   }
@@ -128,6 +128,8 @@ export class App {
       case 'bot-check': this.checkBotEditor(); break;
       case 'bot-export': this.exportBotEditor(); break;
       case 'bot-delete': this.deleteBotEditor(); break;
+      case 'bots-export': this.exportAllBots(); break;
+      case 'bots-import': $('#bots-file').click(); break;
       case 'bot-close': $('#bot-editor').hidden = true; this.botEditId = null; this.renderBots(); break;
       case 'watch': this.closeOverlay(); if (this.session) this.session.spectating = true; break;
       case 'replay': this.replayFromSession(); break;
@@ -470,6 +472,34 @@ export class App {
         this.checkBotEditor(true);
       } catch (err) { this.botStatus('Не удалось прочитать файл: ' + (err?.message || err), 'err'); }
     });
+    $('#bots-file').addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) this.importAllBots(f).finally(() => { e.target.value = ''; }); // сброс — чтобы тот же файл можно было выбрать снова
+    });
+  }
+  botsIoStatus(text, cls = '') { const el = $('#bots-io-status'); el.textContent = text; el.className = 'upd-status' + (cls ? ' ' + cls : ''); }
+  /** Все сохранённые боты — одним файлом. */
+  async exportAllBots() {
+    const n = listBots().length;
+    if (!n) { this.botsIoStatus('Экспортировать нечего: ботов пока нет.', 'err'); return; }
+    // в файл идут сохранённые боты — предупредить, если в открытом редакторе есть несохранённый код
+    const code = $('#bot-code').value;
+    const unsaved = !$('#bot-editor').hidden && code.trim() && code !== getBot(this.botEditId)?.code;
+    try {
+      const blob = new Blob([exportBots()], { type: 'application/json' });
+      if (!await downloadBlob(blob, exportName('bots', '.json'))) return;
+      this.botsIoStatus(`Ботов в файле: ${n}.` + (unsaved ? ' Несохранённый код из редактора в файл не попал — нажмите «Сохранить» и повторите экспорт.' : ''), unsaved ? 'err' : 'ok');
+    } catch (err) { this.botsIoStatus('Не удалось экспортировать: ' + (err?.message || err), 'err'); }
+  }
+  async importAllBots(file) {
+    try {
+      const r = importBots(await file.text());
+      this.renderBots();
+      const parts = [`Добавлено ботов: ${r.added}`];
+      if (r.skipped) parts.push(`уже были: ${r.skipped}`);
+      if (r.bad) parts.push(`повреждены и пропущены: ${r.bad}`);
+      this.botsIoStatus(parts.join(', ') + '.', r.bad ? 'err' : 'ok');
+    } catch (err) { this.botsIoStatus('Не удалось импортировать: ' + (err?.message || err), 'err'); }
   }
   renderBots() {
     const box = $('#bots-list');
