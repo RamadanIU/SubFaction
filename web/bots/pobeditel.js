@@ -1,7 +1,7 @@
 // ПОБЕДИТЕЛЬ — бот для Steel Front (Bot API v1). Рабочая версия.
 const BOT_NAME = 'Победитель';
 const DEBUG = false;
-const P = { rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 0.4, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
+const P = { rb: 8, rsq: 3, rbL: 2300, uf: 1, c6: 0, g1: 0, g2: 1, g3: 1, g4: 0, g5: 0, g6: 1, g7: 1, mvB: 12, wvB: 0.3, objM: 0.02, airK: 1.2, cl: 1, mobR: 1300, rlF: 0.22, c5: 18, pxL: 4500, flee: 1, fl1: 16, bmE: 16, bmT: 200, facB: 10, nbB: 4, upF: 1, emB: 1.0, upK: 40, c0: 5, c1: 6, c2: 8, c3: 11, c4: 14, dropL: 99999, dR: 1000, gT: 3, drop: 1, dN: 4, iA1: 60, naa: 1, rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 0.4, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, hiB: 0.6, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
 
 // ------------------------------------------------------------------ состояние матча
 let A = null, U = null;
@@ -179,6 +179,7 @@ function waypoints(p) {
   return out;
 }
 
+const GB = (g) => LAND && (!S.px || (g === 1 && S.len > 3000) || g >= 2); // включена ли настройка «длинной игры»
 // ------------------------------------------------------------------ ЭКОНОМИКА
 function burn() { // текущий расход кр./с при полной скорости (без передовой бригады)
   let s = 0;
@@ -249,9 +250,9 @@ function spend(cat, cost) { BG[cat] += cost; BG.free -= cost; BG.burn += RATE[co
 function order(f, type, cat = 'a') { if (!A.produce(f.id, type)) return false; spend(cat, U[type].cost); made[type] = (made[type] || 0) + 1; cnt['q_' + type] = (cnt['q_' + type] || 0) + 1; return true; }
 function share() { // доля дохода, идущая в армию
   const mine = valOf(fighters); let foeV = 0; for (const r of mem.values()) if (U[r.type].armed) foeV += U[r.type].cost * r.hp / U[r.type].hp;
-  S.foeV = foeV; S.myV = mine; S.need = Math.max(foeV * P.em, (T - P.ft) * P.fl);
-  if (LAND && P.px && P.facE > 0 && !S.nF) return P.lo; if (LAND && !P.airOpen ? (made.scout_buggy || 0) < P.nb && T < 95 : (made.gunship || 0) < P.ig1 && T < 150) return 1;
-  if (mine < S.need) return P.hi;
+  S.foeV = foeV; S.myV = mine; S.need = Math.max(foeV * (GB(P.g2) ? P.emB : P.em), (T - P.ft) * P.fl);
+  if (LAND && P.facE > 0 && !S.nF) return P.lo; if (LAND && !P.airOpen ? (made.scout_buggy || 0) < (S.px ? P.nb : P.nbB) && T < 95 : (made.gunship || 0) < P.ig1 && T < 150) return 1;
+  if (mine < S.need) return GB(P.g2) ? P.hiB : P.hi;
   const freeP = S.pools.filter((p) => p.state === 'free' || p.state === 'unknown').length, t1 = cnt.extractor || 0;
   if (!LAND) return INC < P.iInc ? P.lo : INC < 110 ? 0.5 : 0.75;
   if ((freeP <= 2 && t1 <= 2) || INC > 170) return P.sat;
@@ -267,9 +268,9 @@ function prep() { // подготовка к решениям этого так�
   const aaV = [...mem.values()].filter((r) => U[r.type].armed && rng(r.type, 'air') > 0 && r.type !== 'interceptor').reduce((q, r) => q + U[r.type].cost, 0) + known.filter((q) => rng(q.type, 'air') > 0).reduce((q, r) => q + U[r.type].cost, 0);
   S.aaV = aaV; S.airOK = aaV < 900 + valOf(fighters.filter((u) => isStrike(u.type))) * 0.35;
   // желаемое число заводов
-  S.nF = planned('land_factory') + planned('land_factory_t2'); S.nA = planned('air_factory') + planned('air_factory_t2');
+  S.nF = planned('land_factory') + planned('land_factory_t2'); S.nA = planned('air_factory') + planned('air_factory_t2'); const boom = LAND && !S.px && !S.aggr && T < P.bmT && (cnt.extractor || 0) < P.bmE;
   const cap = S.share * INC + Math.max(0, CR - 500) / 25, tot = clamp(Math.ceil(cap / 27), 1, 26);
-  if (LAND) { const wa = T > P.airT && INC >= P.airInc && (S.airOK || INC > 200) ? Math.max(1, Math.round(tot * P.airS)) : 0; S.wA = Math.max(wa, Math.min(S.nA, tot - 1)); S.wF = Math.max(1, tot - wa); } else { S.wA = tot; S.wF = 0; }
+  if (LAND) { const airBad = GB(P.g7) && aaV > 2500 && aaV > valOf(fighters.filter((u) => isStrike(u.type))) * P.airK; S.airBad = airBad; const wa = airBad ? Math.min(2, S.nA) : T > P.airT && INC >= P.airInc && (S.airOK || INC > 200) ? Math.max(1, Math.round(tot * P.airS)) : 0; S.wA = Math.max(wa, Math.min(S.nA, tot - 1)); S.wF = boom ? 1 : Math.max(1, tot - wa); } else { S.wA = P.drop && INC < P.iA1 ? 1 : tot; S.wF = 0; }
   // резерв под воздушную засаду
   S.resv = 0; if (LAND && P.amb && T > P.airT && INC >= P.airInc && S.airOK && !(S.foeV > S.myV * 1.4 && underAttack && T - underAttack.t < 6)) {
     const af = ready.filter((f) => f.type.startsWith('air_factory')), up = af.filter((f) => f.upgrading || f.type === 'air_factory_t2').length; S.wA = Math.max(S.wA, INC > 95 ? 2 : 1);
@@ -279,15 +280,15 @@ function prep() { // подготовка к решениям этого так�
 function economy() { // true — есть неудовлетворённое желание
   let wish = false;
   const nEx = (cnt.extractor || 0) + (cnt.extractor_t2 || 0) + (cnt.extractor_t3 || 0), free = S.pools.filter((p) => p.state === 'free' || p.state === 'unknown').length, nb = builders.length + (cnt.q_builder || 0);
-  let wantB = T < P.bt ? P.be : INC < 45 ? P.b1 : INC < 75 ? P.b2 : INC < 120 ? P.b3 : P.b4; wantB = Math.min(wantB, 3 + Math.ceil(free / 2) + (INC > 80 ? 2 : 0)); if (LAND && P.px) wantB += PX.ids.size;
+  let wantB = !GB(P.g1) ? (T < P.bt ? P.be : INC < 45 ? P.b1 : INC < 75 ? P.b2 : INC < 120 ? P.b3 : P.b4) : (T < P.bt ? P.c0 : INC < 45 ? P.c1 : INC < 75 ? P.c2 : INC < 120 ? P.c3 : INC < 220 ? P.c4 : P.c5); wantB = Math.min(wantB, 3 + Math.ceil(free / 2) + (INC > 80 ? 2 : 0)); if (LAND) wantB += PX.ids.size;
   const keep = CR > 3000 ? 7 : CR > 1500 ? 5 : CR > 800 ? 4 : INC > 60 ? 3 : 2; S.keep = keep; if (!LAND) wantB = T < 12 ? 3 : T < 45 ? 5 : P.bi;
   if (hq && hq.queue.length === 0) {
     if (nb < wantB || (T > 60 && S.homeB.length + (cnt.q_builder || 0) < keep && nb < 24)) { if (canStart(250, 0.5)) order(hq, 'builder', 'e'); else wish = true; }
     else if (!(cnt.recon_drone || 0) && T > P.dr && INC > 40 && T - (S.droneT || -99) > 40 && canStart(160)) { S.droneT = T; order(hq, 'recon_drone'); }
   }
-  if (!S.opened && LAND && P.px && P.facE > 0) { S.opened = true; }
+  if (!S.opened && LAND && P.facE > 0 && !S.drop) { S.opened = true; }
   if (!S.opened) {
-    S.opened = true; const FT = LAND && !P.airOpen ? 'land_factory' : 'air_factory', p = firstFactorySpot(FT);
+    S.opened = true; const FT = LAND && !P.airOpen && !S.drop ? 'land_factory' : 'air_factory', p = firstFactorySpot(FT);
     if (p) {
       S.fact = p; const ex = (b) => { const l = S.pools.filter((q) => !claims.has(q.id)).sort((a, c) => D(a, b) - D(c, b)); const q = l[0]; if (q && A.build(b.id, 'extractor', q.x, q.y)) { claims.set(q.id, { b: b.id, until: T + 45 }); setJob(b, { kind: 'build', type: 'extractor', x: q.x, y: q.y, t: T }); spend('e', 500); } };
       const fac = (l) => { A.build(l.map((b) => b.id), FT, p.x, p.y); for (const b of l) setJob(b, { kind: 'build', type: FT, x: p.x, y: p.y, t: T }); spend('a', U[FT].cost); };
@@ -297,15 +298,12 @@ function economy() { // true — есть неудовлетворённое ж�
   }
   const nv = navyWant(); S.navyN = nv.subs; const wantYard = nv.yard && !planned('shipyard') && !planned('shipyard_t2') && T - (S.yardT || -99) > 25;
   // --- строители
-  const facWish = LAND && P.amb && S.resv && S.nA < S.wA && nEx >= 6 && S.nF ? 'air_factory' : (S.nF < S.wF && (S.nF ? nEx >= 4 : nEx >= (LAND && P.px ? (S.aggr ? Math.min(P.facA, P.facE) : P.facE) : 0) || T > 150)) ? 'land_factory' : S.nA < S.wA && nEx >= (LAND ? 6 : 3) ? 'air_factory' : null;
+  const facWish = LAND && P.amb && S.resv && S.nA < S.wA && nEx >= 6 && S.nF ? 'air_factory' : (S.nF < S.wF && (S.nF ? nEx >= 4 : nEx >= (LAND ? (S.aggr ? Math.min(P.facA, P.facE) : S.px ? P.facE : P.facB) : 0) || T > 150)) ? 'land_factory' : S.nA < S.wA && nEx >= (LAND ? 6 : 3) ? 'air_factory' : null;
   let hTur = homeTur(); S.hTur = hTur;
   let facDone = !facWish || T - (S.facAt || -99) < (CR > 1500 ? 0.3 : 6); const urgent = (facWish || sites.some((q) => q.type.includes('factory'))) && CR > 600;
   for (const b of builders) {
     const j = job.get(b.id), o = b.orders[0]; if (j && (j.kind === 'ferry' || j.kind === 'px')) continue;
-    if (danger(b.x, b.y, 'ground', 30) > 10) {
-      const n = S.thr.filter((e) => D(e, b) < rng(e.type, 'ground') + 60 && !U[e.type].isBuilding);
-      if (n.length) { const c = centroid(n), near = fighters.filter((f) => D(f, b) < 260); if (power(near, n) < 1.2) { const safe = D(b, HOME) > 140 ? HOME : toward(c, HOME, D(c, HOME) + 120); ordMove(b, safe.x, safe.y, 60); job.delete(b.id); continue; } }
-    }
+    if (flee(b)) continue;
     if (!isFree(b, urgent)) continue;
     if (o && o.type === 'board') A.stop(b.id); job.delete(b.id); const home = S.homeB.includes(b);
     // недостроенное рядом
@@ -326,12 +324,12 @@ function economy() { // true — есть неудовлетворённое ж�
       if (A.build(b.id, 'extractor', best.x, best.y)) { claims.set(best.id, { b: b.id, until: T + D(b, best) / 35 + 40 }); setJob(b, { kind: 'build', type: 'extractor', x: best.x, y: best.y, t: T }); spend('e', 500); continue; }
     }
     const dm = ready.find((v) => v.hpFrac < 0.95 && D(v, b) < 700 && A.reachable(b.move, b.x, b.y, v.x, v.y + 40)); if (dm) { A.assist(b.id, dm.id); setJob(b, { kind: 'fix' }); continue; }
-    const hu = myU.find((v) => v.id !== b.id && v.hpFrac < 0.8 && D(v, b) < 260 && !U[v.type].canBuild && !v.moving); if (hu) { A.assist(b.id, hu.id); setJob(b, { kind: 'fix' }); continue; }
+    const hu = myU.find((v) => v.id !== b.id && v.hpFrac < 0.8 && D(v, b) < (U[v.type].layer === 'air' && D(v, HOME) < 500 ? 700 : 260) && !U[v.type].canBuild && !v.moving); if (hu) { A.assist(b.id, hu.id); setJob(b, { kind: 'fix' }); continue; }
     if (home && D(b, HOME) > 260 && !o) ordMove(b, HOME.x + 60, HOME.y + 90, 60);
   }
   // --- улучшение экстракторов
   const upN = ready.filter((v) => v.upgrading && isEx(v.type)).length;
-  if (T > P.upT && nEx >= 4 && upN < 1 + Math.floor(INC / 40) && !(S.aWish && S.armyFirst)) {
+  if (T > P.upT && nEx >= 4 && upN < 1 + Math.floor(INC / P.upK) + Math.floor(CR / 1200) && (!(S.aWish && S.armyFirst) || (GB(P.g3) && CR > 500))) {
     let best = null, bs = 1e9; for (const v of ready) if (v.type === 'extractor' && !v.upgrading) { const q = D(v, HOME) + (danger(v.x, v.y) > 4 ? 5000 : 0); if (q < bs) { bs = q; best = v; } }
     if (best) { if (canStart(800, 0.6)) { if (A.upgrade(best.id)) spend('e', 800); } else wish = true; }
   }
@@ -346,14 +344,14 @@ function ferryPools(from) { // свободные месторождения, к
   return out;
 }
 function ferry() {
-  const tr = my.find((v) => v.type === 'air_transport' && !v.isBuilding); FY.tr = tr ? tr.id : null; if (!tr) { FY.st = 'idle'; FY.crew = []; for (const [id, j] of job) if (j.kind === 'ferry') job.delete(id); return; }
+  const tr = my.find((v) => v.type === 'air_transport' && !v.isBuilding && DR.tr !== v.id); FY.tr = tr ? tr.id : null; if (!tr) { FY.st = 'idle'; FY.crew = []; for (const [id, j] of job) if (j.kind === 'ferry') job.delete(id); return; }
   FY.crew = FY.crew.filter((id) => A.get(id));
   const crewV = FY.crew.map((id) => A.get(id)); for (const [id, j] of job) if (j.kind === 'ferry' && !FY.crew.includes(id)) job.delete(id);
   if (FY.st === 'idle') {
     const ps = ferryPools(tr); if (!ps.length) { if (tr.idle) ordMove(tr, HOME.x + 60, HOME.y + 120, 80); return; }
     // строители без дела, с наибольшей пользой рядом
     const spare = new Set((S.homeB || []).slice(0, Math.max(0, (S.homeB || []).length - S.keep)).map((b) => b.id)), hset = new Set((S.homeB || []).map((b) => b.id));
-    const c = builders.filter((b) => { if (hset.has(b.id) && !spare.has(b.id)) return false; const o = b.orders[0]; return (isFree(b, true) || (o && o.type === 'assist')) && !freePools(b).length; }).sort((p, q) => D(p, tr) - D(q, tr));
+    const c = builders.filter((b) => { if (PX.ids.has(b.id) || (hset.has(b.id) && !spare.has(b.id))) return false; const o = b.orders[0]; return (isFree(b, true) || (o && o.type === 'assist')) && !freePools(b).length; }).sort((p, q) => D(p, tr) - D(q, tr));
     if (!c.length) { if (tr.idle) ordMove(tr, HOME.x + 60, HOME.y + 120, 80); return; }
     const near = c.filter((b) => D(b, c[0]) < 500).slice(0, 4); FY.crew = near.map((b) => b.id); for (const b of near) setJob(b, { kind: 'ferry' });
     A.load(FY.crew, tr.id); const m = centroid(near); A.move(tr.id, m.x, m.y); FY.st = 'load'; FY.t = T; return;
@@ -385,8 +383,8 @@ const PX = { st: 'off', ids: new Set(), sp: null, spT: -9, n: 0 };
 const isTG = (t) => t.startsWith('turret_gun'), TG = 'turret_gun';
 const pxTur = () => myB.filter((b) => isTG(b.type) && foe && D(b, foe) < D(b, HOME));
 function pxTargets() { const l = known.map((k) => ({ ...k })); if (!known.some((k) => k.type === 'hq') && !A.isVisible(foe.x, foe.y)) l.push({ id: -1, type: 'hq', x: foe.x, y: foe.y, hp: 5000, built: 1 }); return l; }
-function pxSpot(c, tur, chain) { // chain — каждая новая турель под прикрытием уже готовых
-  const E = pxTargets(), stat = E.filter(isStat); let best = null, bs = -1e9; const r0 = rng(TG, 'ground'), seen = new Set(), up = tur.filter((t) => t.built >= 1);
+function pxSpot(c, tur, chain, guess) { // chain — каждая новая турель под прикрытием уже готовых
+  const E = pxTargets(), stat = E.filter(isStat); if (guess) for (const p of A.map.poolsXY) if (D(p, foe) < 420 && !A.isVisible(p.x, p.y) && !known.some((k) => D(k, p) < 12)) E.push({ id: -2, type: 'extractor', x: p.x, y: p.y, hp: 900, built: 1 }); let best = null, bs = -1e9; const r0 = rng(TG, 'ground'), seen = new Set(), up = tur.filter((t) => t.built >= 1);
   const W1 = (e) => { const d = U[e.type]; let w = d.cost / 500; if (e.type === 'hq') w = 5; else if (e.type.includes('factory')) w = 3; else if (d.armed) w = 1.5; return w * (e.built < 1 ? 0.7 : 1); };
   const test = (x, y, extra) => {
     const p = A.snap(TG, x, y), key = p.x + ',' + p.y; if (seen.has(key)) return; seen.add(key);
@@ -411,7 +409,7 @@ function pxRecruit(n) {
   for (const b of L) { PX.ids.add(b.id); claims.forEach((q, id) => { if (q.b === b.id) claims.delete(id); }); } return L.length;
 }
 function proxy() {
-  S.pxResv = 0; if (!P.px || !LAND || !foe) return;
+  S.pxResv = 0; if (!foe) return; if (!S.px) PX.st = 'go'; if (S.drop) { S.siege = false; if (!DR.n && T < 150 && !(PX.lost > 1)) S.pxResv = P.dR; drop(); if (PX.st === 'off') return; }
   for (const id of PX.ids) if (!A.get(id)) { PX.ids.delete(id); PX.lostT = T; PX.lost = (PX.lost || 0) + 1; }
   if (PX.st === 'off') { if (T < P.pxT || T > 240 || !S.opened) return; const L = builders.slice().sort((a, b) => D(a, foe) - D(b, foe)).slice(0, P.px); for (const b of L) PX.ids.add(b.id); PX.st = 'go'; }
   const tur = pxTur(), fwd = tur.filter((t) => t.built >= 1 && D(t, foe) < 800);
@@ -422,8 +420,8 @@ function proxy() {
   // осада: готовые турели достают до ЦК или завода врага
   const key = pxTargets().filter((k) => k.type === 'hq' || k.type.includes('factory')); PX.siege = fwd.filter((t) => key.some((k) => D(k, t) - half(U[k.type]) <= rng(t.type, 'ground'))).length;
   const army = MA.state === 'attack' && MA.q.an && valOf(fighters.filter((u) => MA.main.has(u.id))) >= P.enV ? MA.q.an : null; PX.army = army;
-  if (T - (PX.reT || -99) > 8 && S.homeB.length > (T < 60 ? 2 : 3)) {
-    const weak = T < P.rsT && (PX.lost || 0) < 9 && foeA0 < 450 + 300 * fwd.length; const want = PX.siege || weak ? P.px + P.px2 : T < 60 && !PX.lost ? P.px + (T > P.pxE ? P.px2 : 0) : army && INC >= P.enI ? P.en : 0;
+  if (!S.drop && T - (PX.reT || -99) > 8 && S.homeB.length > (T < 60 ? 2 : 3)) {
+    const weak = S.px && T < P.rsT && (PX.lost || 0) < 9 && foeA0 < 450 + 300 * fwd.length; const want = PX.siege || weak ? P.px + P.px2 + (P.c6 && PX.siege && INC > 60 ? P.c6 : 0) : S.px && T < 60 && !PX.lost ? P.px + (T > P.pxE ? P.px2 : 0) : army && INC >= P.enI ? P.en : 0;
     if (PX.ids.size < want && (army || safe) && (PX.ids.size || T - (PX.lostT || 0) > 12)) { if (pxRecruit(PX.ids.size ? 1 : 2)) PX.reT = T; }
   }
   const all = builders.filter((b) => PX.ids.has(b.id)); if (!all.length) { PX.sp = null; return; } for (const b of all) setJob(b, { kind: 'px' });
@@ -436,9 +434,14 @@ function proxy() {
     for (const b of all) { if (b.workTarget && b.orders[0] && b.orders[0].type !== 'move') continue; const h = M.filter((u) => u.hpFrac < 0.85 && D(u, b) < 220 && !u.moving).sort((p, q) => p.hpFrac - q.hpFrac)[0]; if (h && D(b, army) < 320) A.assist(b.id, h.id); else ordMove(b, dirx.x, dirx.y, 45); }
     return;
   }
-  if (!army && !fwd.length && T > 90 && !tur.length) { for (const b of all) { PX.ids.delete(b.id); job.delete(b.id); } return; }
+  if (!S.drop && !army && !fwd.length && T > 90 && !tur.length) { for (const b of all) { PX.ids.delete(b.id); job.delete(b.id); } return; }
   const c = centroid(C), near = tur.filter((t) => D(t, c) < 420), up = near.filter((t) => t.built >= 1); S.siege = up.length > 0 || D(c, foe) < 700; S.pxN = C.length;
   if (!fwd.length && !up.length && PX.sp && D(c, PX.sp) / 42 < P.eta) S.pxResv = 1000;
+  if (P.naa && up.length) { // зенитная турель, если враг завёл боевую авиацию
+    const av = [...mem.values()].filter((r) => r.layer === 'air' && T - r.seen < 60 && rng(r.type, 'ground') > 0), va = av.reduce((q, r) => q + U[r.type].cost, 0), have = myB.filter((b) => b.type.startsWith('turret_aa') && D(b, c) < 420), aw = va > 0 ? Math.min(3, 1 + Math.floor(va / 1400)) : 0;
+    const as = have.find((b) => b.built < 1); if (as) { for (const b of C) if (b.workTarget !== as.id) A.assist(b.id, as.id); S.pxResv = 200; return; }
+    if (have.length < aw && !near.some((t) => t.built < 1)) { S.pxResv = 400; const m = centroid(up), q = A.findBuildSpot('turret_aa', m.x, m.y, 160, { margin: 0 }); if (q && CR > 60) { for (const b of C) { const o = b.orders[0]; if (o && o.type === 'build' && o.unit === 'turret_aa') continue; A.build(b.id, 'turret_aa', q.x, q.y); } return; } }
+  }
   const site = near.filter((t) => t.built < 1).sort((a, b) => D(a, c) - D(b, c))[0], hurt = up.filter((t) => t.hpFrac < 0.96).sort((a, b) => a.hpFrac - b.hpFrac)[0];
   const mob = foeU.filter((e) => U[e.type].armed && rng(e.type, 'ground') > 0 && D(e, c) < 340), md = mob.reduce((q, e) => q + dps(e.type, 'builder'), 0);
   if (site) { for (const b of C) if (b.workTarget !== site.id && !(b.orders[0] && (b.orders[0].target === site.id || (b.orders[0].type === 'build' && (b.orders[0].unit === 'extractor' || D(b.orders[0], site) < 30))))) A.assist(b.id, site.id); S.pxResv = 200; return; }
@@ -452,13 +455,42 @@ function proxy() {
   const back = (l) => { if (!up.length) return; const t = up.reduce((p, q) => (D(p, HOME) < D(q, HOME) ? p : q)), g = toward(t, mob.length ? centroid(mob) : foe, -36); for (const b of l) if (D(b, g) > 45 && !(b.orders[0] && b.orders[0].type === 'build')) ordMove(b, g.x, g.y, 30); };
   if (BG.free > 700 && !mob.length && W2.length) { const pl = S.pools.filter((p) => p.state !== 'mine' && p.state !== 'enemy' && up.some((t) => D(t, p) < 260) && A.canPlace('extractor', p.x, p.y) && danger(p.x, p.y) < 4 && !known.some((k) => (k.type.includes('factory') || k.type === 'hq') && D(k, p) < 700)); if (pl.length) { const p = pl.reduce((a, b) => (D(a, c) < D(b, c) ? a : b)); const b = W2.reduce((x, y) => (D(x, p) < D(y, p) ? x : y)); if (A.build(b.id, 'extractor', p.x, p.y)) { claims.set(p.id, { b: b.id, until: T + 40 }); spend('e', 500); PX.ex = { id: b.id, t: T }; W2 = W2.filter((q) => q !== b); if (!W2.length) return; } } }
   if (!PX.sp || T - PX.spT > 3 || !A.canPlace(TG, PX.sp.x, PX.sp.y)) { PX.spT = T; const sp = pxSpot(c, tur, chain); if (!PX.sp || !sp || D(PX.sp, sp) > 60 || !A.canPlace(TG, PX.sp.x, PX.sp.y)) PX.sp = sp; }
-  const useful = tur.filter((t) => pxTargets().some((k) => D(k, t) < 420)).length, cap = P.t0 + Math.max(0, INC - 30) / P.tI; S.pxCap = [useful, +cap.toFixed(1)];
+  const useful = tur.filter((t) => pxTargets().some((k) => (P.uf ? D(k, t) - half(U[k.type]) <= rng(t.type, U[k.type].layer) + 4 : D(k, t) < 420))).length, cap = P.t0 + Math.max(0, INC - 30) / P.tI; S.pxCap = [useful, +cap.toFixed(1)];
   const p = PX.sp; if (!p || (useful >= cap && !hurt) || (chain && C.length < 2 && fwd.length && !up.some((t) => D(t, p) < 130))) { back(W2); return; } const d = D(c, p); if (d < 500) S.pxResv = 350;
   if (CR > 120 || d > 150) { for (const b of W2) { const o = b.orders[0]; if (o && o.type === 'build' && (D(o, p) < 30 || o.unit === 'extractor')) continue; A.build(b.id, TG, p.x, p.y); } } else back(W2);
 }
+const DR = { st: 'off', tr: null, crew: [], t: 0, n: 0 };
+/** Десант: транспорт высаживает строителей у базы врага, дальше работает передовая крепость. */
+function drop() {
+  const tr = DR.tr && A.get(DR.tr);
+  if (DR.st !== 'off' && (!tr || !tr.mine)) { for (const id of DR.crew) job.delete(id); DR.st = 'off'; DR.tr = null; DR.crew = []; }
+  if (DR.st === 'off') {
+    const t = my.find((v) => v.type === 'air_transport' && !v.isBuilding && !(v.cargo || []).length && (FY.tr !== v.id || FY.st === 'idle')); if (!t) return;
+    const alive = PX.ids.size, fwd = pxTur().filter((q) => q.built >= 1).length; if (DR.n && !(fwd && alive < 2 && T - DR.t > 20)) return; if (DR.n >= 4 || S.foeHQdead) return;
+    const L = S.homeB.filter((b) => !PX.ids.has(b.id)).sort((a, b) => D(a, t) - D(b, t)).slice(0, Math.min(P.dN, S.homeB.length - 1)); if (L.length < 2) return;
+    DR.tr = t.id; DR.crew = L.map((b) => b.id); DR.st = 'load'; DR.t = T; for (const b of L) { claims.forEach((q, id) => { if (q.b === b.id) claims.delete(id); }); setJob(b, { kind: 'px' }); } A.load(DR.crew, t.id); const m = centroid(L); A.move(t.id, m.x, m.y); return;
+  }
+  const crew = DR.crew.map((id) => A.get(id)).filter(Boolean); for (const b of crew) setJob(b, { kind: 'px' });
+  if (DR.st === 'load') {
+    const out = crew.filter((v) => v.carriedBy !== tr.id);
+    if (!out.length || (T - DR.t > 9 && tr.cargo.length >= 2)) { for (const v of out) job.delete(v.id); DR.crew = tr.cargo.slice(); DR.st = 'fly'; DR.lz = null; DR.lt = -9; }
+    else if (T - DR.t > 16) { for (const v of out) job.delete(v.id); if (!tr.cargo.length) { DR.st = 'off'; DR.tr = null; } else { DR.crew = tr.cargo.slice(); DR.st = 'fly'; DR.lz = null; DR.lt = -9; } }
+    else if (T - (DR.t2 || 0) > 2) { DR.t2 = T; A.load(out.map((v) => v.id), tr.id); }
+    return;
+  }
+  if (DR.st === 'fly') {
+    if (!tr.cargo.length) { for (const b of crew) { PX.ids.add(b.id); setJob(b, { kind: 'px' }); } if (PX.st === 'off') PX.st = 'go'; PX.sp = null; DR.st = 'off'; DR.tr = null; DR.n++; DR.t = T; ordMove(tr, HOME.x, HOME.y, 80); return; }
+    const dl = DR.lz ? D(tr, DR.lz) : 1e9; if (dl / 90 < P.eta) S.pxResv = 1000;
+    if (T - DR.lt > (dl < 420 ? 0.8 : 4) && dl > 60) {
+      DR.lt = T; const sp = pxSpot(tr, pxTur(), false, true); if (sp) { const g = toward(sp, foe, -34), q = A.nearestPassable('land', g.x, g.y, 5) || sp; if (!DR.lz || D(q, DR.lz) > 50) { DR.lz = { x: q.x, y: q.y }; A.unload(tr.id, q.x, q.y); } }
+      else if (!DR.lz) { DR.lz = { x: foe.x, y: foe.y }; A.unload(tr.id, foe.x, foe.y); }
+    }
+    if (!tr.orders.length && DR.lz) A.unload(tr.id, DR.lz.x, DR.lz.y);
+  }
+}
 /** Турели дома против раннего набега: багги им почти не вредят. */
 function homeTur() {
-  if (!LAND || !P.px || !S.opened) return null; const m = mobG(40), v = m.reduce((q, e) => q + U[e.type].cost, 0); if (m.length >= 2 && T < 150) S.aggr = T;
+  if (!LAND || !S.opened) return null; const m = mobG(40), v = m.reduce((q, e) => q + U[e.type].cost, 0); if (m.length >= 2 && T < 150) S.aggr = T;
   const have = myB.filter((b) => isTG(b.type) && D(b, HOME) < 700).length + [...job.values()].filter((j) => j.kind === 'build' && j.type === TG && D(j, HOME) < 700 && !myB.some((s) => D(s, j) < 8)).length, mine = valOf(fighters.filter((u) => D(u, HOME) < 900));
   const want = v > mine + 200 && (S.aggr || m.some((e) => D(e, HOME) < D(e, foe))) ? Math.min(P.hT, 1 + Math.floor((v - mine) / 1500)) : 0; if (have >= want) return null;
   const E = myB.filter((b) => !isTG(b.type) && D(b, HOME) < 800); let best = null, bs = -1; for (let k = 0; k < 16; k++) for (const r of [90, 150, 220]) { const p = A.snap(TG, HOME.x + Math.cos(k * 0.3927) * r, HOME.y + Math.sin(k * 0.3927) * r); if (!A.canPlace(TG, p.x, p.y) || A.map.poolsXY.some((q) => Math.abs(q.x - p.x) < 45 && Math.abs(q.y - p.y) < 45)) continue; let n = 0; for (const b of E) if (D(b, p) < 235) n++; n += myB.some((b) => isTG(b.type) && D(b, p) < 120) ? -2 : 0; n -= D(p, foe) / 5000; if (n > bs) { bs = n; best = p; } }
@@ -485,15 +517,15 @@ function production() { // true — не хватило денег на жела
   const wantA2 = !LAND ? (INC >= P.a2 && AF.length >= 2 ? 1 : 0) + (INC >= 140 ? 1 : 0) + (INC >= 180 ? 2 : 0) + (INC >= 260 ? 4 : 0) : (AF.length && (!P.lg || INC >= 130) ? 1 : 0) + (AF.length > 1 && P.amb ? 1 : 0) + (INC >= 200 ? 1 : 0) + (INC >= 260 ? 8 : 0), upA = AF.filter((f) => f.upgrading).length;
   if (nA2 < wantA2 && upA < 1 + Math.floor(Math.max(0, CR - 1500) / 2500)) { const f = AF.filter((q) => q.type === 'air_factory' && !q.upgrading).sort((p, q) => p.queue.length - q.queue.length)[0]; if (f && canStart(1600, 0.6, true)) { for (const q of f.queue) A.cancel(f.id, q.type); if (A.upgrade(f.id)) { f.upgrading = { progress: 0 }; spend('a', 1600); } } }
   const wantI = Math.min(10, Math.ceil(airV / 700) + Math.ceil(eInt * 1.3)), offP = S.pools.filter((p) => (p.state === 'free' || p.state === 'unknown') && !A.reachable('land', HOME.x, HOME.y + 60, p.x, p.y)).length;
-  const wantTr = offP >= 2 && !have('air_transport') && T - (S.trT || -99) > 45 && ((made.gunship || 0) >= P.trG || LAND);
+  const wantTr = S.drop && !S.dropMade && T < 240 ? !have('air_transport') : offP >= 2 && !have('air_transport') && T - (S.trT || -99) > 45 && (!S.dropMade || (made.gunship || 0) >= P.trG || LAND);
   let trDone = !wantTr;
   for (const f of AF) if (slot(f)) {
     const ni = have('interceptor'), ng = have('gunship'), nb = have('bomber'), nh = have('heavy_gunship'); let t = null, cat = 'a';
     if (!trDone) { t = 'air_transport'; cat = 'e'; } else if (ni < wantI) t = 'interceptor';
-    else if (f.type === 'air_factory_t2' && (!LAND || S.airOK || INC > 150)) t = nb <= nh * 2 ? 'bomber' : 'heavy_gunship';
-    else if (LAND ? P.lg && S.airOK && ng < P.airMax : ng < 24) t = 'gunship';
-    if (!t) continue; if (!canStart(U[t].cost, 0.5, t === 'bomber' || t === 'interceptor')) { wish = true; continue; }
-    if (order(f, t, cat) && t === 'air_transport') { trDone = true; S.trT = T; }
+    else if (f.type === 'air_factory_t2' && !S.airBad && (!LAND || S.airOK || INC > 150)) t = nb <= nh * 2 ? 'bomber' : 'heavy_gunship';
+    else if (LAND ? P.lg && S.airOK && ng < P.airMax : ng < 24 && !(P.drop && S.dropMade && T < 200 && (!DR.n || (PX.ids.size && pxTur().filter((q) => q.built >= 1).length < P.gT)))) t = 'gunship';
+    if (!t) continue; if (!(t === 'air_transport' && S.drop && !S.dropMade) && !canStart(U[t].cost, 0.5, t === 'bomber' || t === 'interceptor')) { wish = true; continue; }
+    if (order(f, t, cat) && t === 'air_transport') { trDone = true; S.trT = T; S.dropMade = true; }
   }
   for (const f of ready) if (f.type.startsWith('shipyard') && slot(f) && have('submarine') < (S.navyN || 0)) { if (canStart(600, 0.5)) order(f, 'submarine'); else wish = true; }
   // ---------- земля
@@ -502,7 +534,8 @@ function production() { // true — не хватило денег на жела
   if (nT2 < wantT2 && upL < 1 + Math.floor(Math.max(0, CR - 1500) / 2500)) { const f = F.filter((q) => q.type === 'land_factory' && !q.upgrading).sort((p, q) => p.queue.length - q.queue.length)[0]; if (f && canStart(1400, 0.6)) { for (const q of f.queue) A.cancel(f.id, q.type); if (A.upgrade(f.id)) { f.upgrading = { progress: 0 }; spend('a', 1400); } } }
   for (const f of F) if (slot(f)) {
     const lt = have('light_tank'), ht = have('heavy_tank'), ar = have('artillery'), za = have('aa_vehicle'); let t = f.type === 'land_factory_t2' ? 'heavy_tank' : 'light_tank';
-    if ((made.scout_buggy || 0) < P.nb && T < 200) t = 'scout_buggy';
+    if ((made.scout_buggy || 0) < (S.px ? P.nb : P.nbB) && T < 200) t = 'scout_buggy';
+    else if (P.rb && LAND && T >= 150 && T < 900 && S.len > P.rbL && have('scout_buggy') < P.rb && S.foeV < Math.max(1300, S.myV * 0.5) && softN() >= 3 && (made.rb || 0) < 30) { t = 'scout_buggy'; made.rb = (made.rb || 0) + 1; }
     else if (airV + eInt > 0 && za < Math.ceil(airV / 700) + 1) t = 'aa_vehicle';
     else if (lt + ht * 3 >= 4 && ar < (lt + ht * 3) * P.art) t = 'artillery';
     if (!canStart(U[t].cost, 0.5)) { wish = true; continue; }
@@ -512,6 +545,9 @@ function production() { // true — не хватило денег на жела
 }
 
 // ------------------------------------------------------------------ РЕЙД
+/** Сколько построек врага не прикрыто турелями. */
+function softN() { if (T - (S.sfT || -9) < 1.5) return S.sf; S.sfT = T; const st = known.filter((k) => isStat(k)); return S.sf = known.filter((k) => !U[k.type].armed && !st.some((z) => D(z, k) < rng(z.type, 'ground') + 30)).length; }
+const raidPlans = [0, 1, 2].map(() => ({ t: -9, tgt: null, path: null, cell: -1 }));
 const raidPlan = { t: -9, tgt: null, path: null, cell: -1 }, airPlan = { t: -9, tgt: null, path: null, cell: -1 };
 function raidValue(e, n, type) { // {v: ценность, k: время убийства}
   const d = U[e.type], ds = dps(type, e.type) * n; if (ds <= 0) return null;
@@ -525,7 +561,7 @@ function raidValue(e, n, type) { // {v: ценность, k: время убий
   return { v, k };
 }
 /** Отряд налётчиков: ищет самую выгодную цель с учётом пути и опасности, бьёт сосредоточенно. */
-function squadRaid(P0, R, type, layer) {
+function squadRaid(P0, R, type, layer, avoid) {
   const home = R.filter((u) => u.hpFrac < (layer === 'air' ? 0.4 : 0)); // раненые вертолёты — домой на ремонт
   if (home.length) { for (const u of home) ordMove(u, HOME.x + 70, HOME.y + 110, 60); R = R.filter((u) => !home.includes(u)); }
   if (!R.length) return;
@@ -545,7 +581,7 @@ function squadRaid(P0, R, type, layer) {
     if (layer === 'air') for (const m of mem.values()) if (!vis.has(m.id) && !m.gone && T - m.seen < 12 && isLong(m.type)) cand.push(m);
     const r0 = U[type].maxRange;
     for (const e of cand) {
-      const rv = raidValue(e, grp.length, type); if (!rv) continue;
+      const rv = raidValue(e, grp.length, type); if (!rv) continue; if (avoid && avoid.some((q) => D(q, e) < 260)) continue;
       if (U[e.type].armed && !e.isBuilding && rng(e.type, layer) > 0 && pw < 1.3) continue;
       const R0 = r0 * 0.86 + half(U[e.type]), cr = Math.ceil(R0 / CELL), ex = Math.floor(e.x / CELL), ey = Math.floor(e.y / CELL);
       let bcell = -1, bcost = Infinity;
@@ -595,7 +631,10 @@ function raid() {
   const intr = foeU.filter((e) => U[e.type].armed && e.layer === 'ground' && (D(e, HOME) < 520 || myB.some((b) => D(b, e) < 260)));
   if (intr.length) { const nearR = R.filter((u) => D(u, HOME) < 900), all = fighters.filter((u) => D(u, HOME) < 900); if (nearR.length && power(all.concat(hq ? [hq] : []), intr) > 0.8) { for (const u of R) { let b = null, bs = 1e9; for (const e of intr) { const s = D(u, e) + e.hp * 0.3; if (s < bs) { bs = s; b = e; } } if (b && (D(u, HOME) < 1100)) ordAttack(u, b); } return; } }
   if (!S.raidGo) { const g = toward(HOME, foe, 150); for (const u of R) ordMove(u, g.x, g.y, 50); return; }
-  squadRaid(raidPlan, R, 'scout_buggy', 'ground');
+  const ns = clamp(Math.floor(R.length / P.rsq), 1, 3); if (ns === 1) { squadRaid(raidPlan, R, 'scout_buggy', 'ground'); return; }
+  // несколько отрядов: у каждого своя цель
+  for (const u of R) { const k = 'rq' + u.id; if (S[k] === undefined || S[k] >= ns) { const n = Array(ns).fill(0); for (const q of R) if (S['rq' + q.id] !== undefined && S['rq' + q.id] < ns) n[S['rq' + q.id]]++; S[k] = n.indexOf(Math.min(...n)); } }
+  for (let i = 0; i < ns; i++) { const L = R.filter((u) => S['rq' + u.id] === i); if (L.length) squadRaid(i ? raidPlans[i] : raidPlan, L, 'scout_buggy', 'ground', Array.from({ length: ns }, (_, j) => j).filter((j) => j !== i).map((j) => (j ? raidPlans[j] : raidPlan).tgt).filter(Boolean)); }
 }
 // ------------------------------------------------------------------ АВИАЦИЯ
 const AM = { st: 'home', t: -9, tgt: null, ids: new Set(), bad: 0 };
@@ -671,7 +710,7 @@ function air() {
   if (G.length) {
     // раненые — на базу
     const hb = airBase(); for (const u of G) { if (u.hpFrac < 0.45) S['hu' + u.id] = 1; else if (u.hpFrac > 0.9) S['hu' + u.id] = 0; }
-    const hurt = G.filter((u) => S['hu' + u.id] && !(AM.st === 'hit' && u.hpFrac > 0.25 && AM.tgt && D(u, AM.tgt) < 330)); for (const u of hurt) flyTo(u, { x: hb.x, y: hb.y }, aa); if (hurt.length) { const hs = new Set(hurt); G = G.filter((u) => !hs.has(u)); }
+    const aaN = aa.reduce((q, e) => q + U[e.type].cost, 0), hurt = P.cl && (S.clean || S.foeHQdead) && aaN < 700 ? [] : G.filter((u) => S['hu' + u.id] && !(AM.st === 'hit' && u.hpFrac > 0.25 && AM.tgt && D(u, AM.tgt) < 330)); for (const u of hurt) flyTo(u, { x: hb.x, y: hb.y }, aa); if (hurt.length) { const hs = new Set(hurt); G = G.filter((u) => !hs.has(u)); }
     const as = airAssets(), v = valOf(G), aaV = aa.reduce((q, e) => q + U[e.type].cost, 0); S.airV = v; S.airAA = aaV;
     const near = as.filter((e) => !e.isBuilding && U[e.type].armed && (D(e, HOME) < 800 || myB.some((b) => D(b, e) < 300)));
     if (!S.airGo) { if (LAND ? v >= P.ambV || (near.length && v >= 2800) || (aaV > 1000 && v >= 1800) : (cnt.gunship || 0) >= P.airMin || v >= 2000) S.airGo = T; else { for (const u of G) ordMove(u, hb.x, hb.y, 110); G = []; } }
@@ -765,10 +804,10 @@ const MA = { state: 'gather', since: 0, obj: null, fld: null, fldT: -99, main: n
 const valOf = (l) => { let s = 0; for (const u of l) s += U[u.type].cost * (u.hp / U[u.type].hp); return s; };
 function objective(F) { // что ломать следующим
   const c = centroid(F), slow = 36; let best = null, bs = -1e9; const tot = {};
-  const stat = known.filter((k) => k.built >= 1 && rng(k.type, 'ground') > 0);
+  const stat = known.filter((k) => k.built >= 1 && rng(k.type, 'ground') > 0), mobs = !GB(P.g6) ? [] : [...mem.values()].filter((r) => !r.gone && T - r.seen < 60 && U[r.type].armed && rng(r.type, 'ground') > 0);
   for (const k of known) {
     const d = U[k.type]; let w = d.cost; if (k.type.includes('factory')) w *= 1.5; else if (k.type === 'hq') w *= 1.1; else if (isEx(k.type)) w *= 1.2; if (d.armed && k.type !== 'hq') w *= 0.8;
-    let kd = 0; const tr = D(k, c) / slow; let def = 0; for (const s of stat) if (D(s, k) < 330) def += U[s.type].cost;
+    let kd = 0; const tr = D(k, c) / slow; let def = 0; for (const s of stat) if (D(s, k) < 330) def += U[s.type].cost; for (const r of mobs) if (D(r, k) < 650) def += U[r.type].cost * (P.objM / 0.012);
     const s = (w + 150) / (tr + 25 + def * 0.012) * (MA.obj && MA.obj.id === k.id ? 1.25 : 1); if (s > bs) { bs = s; best = k; }
   }
   if (best) return { id: best.id, type: best.type, x: best.x, y: best.y };
@@ -785,7 +824,7 @@ function follow(fld, x, y, k, stop) { // точка в k клетках даль
 const fdist = (fld, u) => { const c = clamp(Math.floor(u.y / CELL), 0, GH - 1) * GW + clamp(Math.floor(u.x / CELL), 0, GW - 1); let v = fld.dist[c]; if (!(v < Infinity)) { const f = follow(fld, u.x, u.y, 0); v = f ? fld.dist[f.c] : Infinity; } return v * CELL; };
 function rallyPoint() {
   if (S.rally && T - S.rallyT < 15) return S.rally;
-  S.rallyT = T; let p = null; if (LAND && foe) { const f = dijkstra('land', foe.x, foe.y, new Float32Array(GW * GH), 0, 260); p = follow(f, HOME.x, HOME.y + 80, 11); }
+  S.rallyT = T; let p = null; if (LAND && foe) { const f = dijkstra('land', foe.x, foe.y, new Float32Array(GW * GH), 0, 260); p = follow(f, HOME.x, HOME.y + 80, Math.max(11, S.len > 3000 && S.myV > S.foeV * 0.8 ? Math.round(S.len * P.rlF / CELL) : 0)); }
   return S.rally = p || toward(HOME, foe || HOME, 260);
 }
 const isStat = (k) => k.built >= 1 && rng(k.type, 'ground') > 0;
@@ -818,8 +857,27 @@ function defend(F, mainAway) {
   }
   return used;
 }
+const CL = new Map(); // юнит -> цель зачистки
+function cleanState() { // враг разбит — войска расходятся по целям мелкими группами
+  if (T - (S.clT || -9) < 1) return S.clean; S.clT = T; let fv = 0; for (const r of mem.values()) if (U[r.type].armed && T - r.seen < 100 && !r.gone) fv += U[r.type].cost * r.hp / U[r.type].hp;
+  const mv = valOf(fighters); S.clean = S.clean ? mv > 2500 && fv < mv * 0.35 : mv > 4000 && fv < mv * 0.18 && T > 200 && (S.foeSeen || S.foeHQdead || known.length > 0); if (!S.clean) CL.clear(); return S.clean;
+}
+function cleanup(F) { // возвращает тех, кто остался в общем строю
+  const stat = known.filter(isStat), K = known.filter((k) => !stat.some((z) => z.id !== k.id && D(z, k) < rng(z.type, 'ground') + 70) && !(rng(k.type, 'ground') > 0 && k.built >= 1 && k.type !== 'hq'));
+  for (const e of foeU) if (U[e.type].canBuild && U[e.type].layer === 'ground') K.push(e);
+  const byId = new Map(K.map((k) => [k.id, k])), got = new Map(), free = [];
+  for (const u of F) { const id = CL.get(u.id), k = id != null && byId.get(id); if (k && dps(u.type, k.type) > 0) { got.set(id, (got.get(id) || 0) + dps(u.type, k.type)); } else { CL.delete(u.id); free.push(u); } }
+  const thr = mob5(), c = F.length ? centroid(F) : HOME; K.sort((a, b) => D(a, c) - D(b, c));
+  for (const k of K) {
+    const need = k.hp / 22; let g = got.get(k.id) || 0; if (g >= need) continue; if (thr.filter((e) => D(e, k) < 450).reduce((q, e) => q + U[e.type].cost, 0) > 700) continue;
+    const L = free.filter((u) => dps(u.type, k.type) > 0 && !isLong(u.type)).sort((a, b) => D(a, k) / U[a.type].speed - D(b, k) / U[b.type].speed); for (const u of L) { if (g >= need) break; if (D(u, k) > 3500) break; CL.set(u.id, k.id); free.splice(free.indexOf(u), 1); g += dps(u.type, k.type); }
+  }
+  for (const u of F) { const id = CL.get(u.id); if (id == null) continue; const k = byId.get(id); const n = foeU.filter((e) => dps(u.type, e.type) > 0 && eff(u.x, u.y, e) < rng(u.type, e.layer) + 20)[0]; if (n) ordAttack(u, n); else if (A.get(k.id)) ordAttack(u, k); else if (D(u, k) < 120) { ordMove(u, k.x, k.y, 20); } else ordMove(u, k.x, k.y, 40); }
+  return free;
+}
+const mob5 = () => [...mem.values()].filter((r) => T - r.seen < 60 && !r.gone && U[r.type].armed && rng(r.type, 'ground') > 0);
 function army() {
-  const F = fighters.filter((u) => !RAID.has(u.type) && !AIRU.has(u.type)); if (!F.length || !foe) return;
+  let F = fighters.filter((u) => !RAID.has(u.type) && !AIRU.has(u.type)); if (!F.length || !foe) return; if (P.cl && cleanState()) { F = cleanup(F); if (!F.length) return; }
   const ids = new Set(F.map((u) => u.id)); for (const s of [MA.main, MA.wave]) for (const id of s) if (!ids.has(id)) s.delete(id);
   const rp = rallyPoint(); if (A.isVisible(foe.x, foe.y)) S.foeLook = T;
   const stat = known.filter(isStat);
@@ -836,12 +894,12 @@ function army() {
     }
     if (T - MA.evalT > 1) {
       MA.evalT = T; const Q = G.filter((u) => D(u, rp) < 520), v = valOf(Q);
-      if (v >= P.mv) {
+      if (v >= (!GB(P.g4) ? P.mv : Math.max(P.mv, Math.min(14000, (T - 60) * P.mvB)))) {
         const obj = objective(Q), qc = centroid(Q), arty = Q.filter((u) => isLong(u.type)).length, ns = stat.filter((s) => D(s, obj) < 420 && s.type !== 'hq'), dir = toward(obj, qc, 430);
-        const B = mobAll.concat(arty >= 4 ? ns.filter((_, i) => i % 2 === 0) : ns);
+        const B = (S.len > 3000 && P.mobR ? mobAll.filter((r, i) => { const d = D(r, obj); return d < P.mobR * 0.65 || (d < P.mobR && i % 2 === 0); }) : mobAll).concat(arty >= 4 ? ns.filter((_, i) => i % 2 === 0) : ns);
         const r = simFight(Q, B.map((e) => ({ type: e.type, hp: U[e.type].isBuilding ? e.hp : U[e.type].hp, x: obj.x + clamp(e.x - obj.x, -220, 220), y: obj.y + clamp(e.y - obj.y, -220, 220) })), dir.x - qc.x, dir.y - qc.y);
         S.dec = [Math.round(v), Math.round(r.b0), +(r.a1 / r.a0).toFixed(2), r.lb];
-        const intel = T - (S.foeLook || -999) < 60 || v > (T - 60) * 22;
+        const intel = T - (S.foeLook || -999) < 60 || v > (T - 60) * 22 || (S.len > 3000 && P.mobR && v > Math.min(6000, (T - 60) * 12) && D(obj, foe) > 900);
         if (intel && (r.lb === 0 || r.b1 < r.b0 * 0.12) && (r.b0 < 1 || r.a1 > r.a0 * P.atk) || ME.unitCount > ME.unitCap * 0.85) { MA.state = 'attack'; MA.since = T; MA.obj = obj; MA.main = new Set(Q.map((u) => u.id)); MA.fldT = -99; MA.st = { bad: 0 }; MA.q = {}; MA.wq = {}; }
       }
     }
@@ -854,7 +912,7 @@ function army() {
   const mc = MA.mc = centroid(mainU);
   if (res.length) {
     if (D(mc, rp) < 600) for (const u of res) MA.wave.add(u.id);
-    else { const G = res.filter((u) => D(u, rp) < 260); if (G.length >= P.wave && (!waveU.length || waveU.every((u) => D(u, rp) > 500)) && valOf(G) > Math.min(2500, valOf(mainU) * 0.2)) for (const u of G) MA.wave.add(u.id); for (const u of res) if (!MA.wave.has(u.id)) ordMove(u, rp.x, rp.y, 110, true); }
+    else { const G = res.filter((u) => D(u, rp) < 260); if (G.length >= P.wave && (!waveU.length || waveU.every((u) => D(u, rp) > 500)) && valOf(G) > (!GB(P.g5) ? Math.min(2500, valOf(mainU) * 0.2) : clamp(valOf(mainU) * P.wvB, 2000, 7000))) for (const u of G) MA.wave.add(u.id); for (const u of res) if (!MA.wave.has(u.id)) ordMove(u, rp.x, rp.y, 110, true); }
   }
   if (!MA.obj || (MA.obj.id && !known.some((k) => k.id === MA.obj.id)) || (!MA.obj.id && (known.length || A.isVisible(MA.obj.x, MA.obj.y))) || T - (MA.objT || 0) > 8) { const o = objective(mainU); MA.objT = T; if (!MA.obj || o.id !== MA.obj.id || D(o, MA.obj) > 40) { MA.obj = o; MA.fldT = -99; } }
   if (T - MA.fldT > 2.5) { MA.fldT = T; MA.dang = dangerGrid('light_tank', stat, 26); MA.fld = dijkstra('land', MA.obj.x, MA.obj.y, MA.dang, 0.12, 240); }
@@ -976,12 +1034,24 @@ function macro() {
   else if (!economy() || CR > 400) production();
   ferry();
 }
-function builderSafety() { for (const b of builders) { const j = job.get(b.id); if (j && (j.kind === 'ferry' || j.kind === 'px')) continue; if (danger(b.x, b.y, 'ground', 30) > 10) { const n = S.thr.filter((e) => D(e, b) < rng(e.type, 'ground') + 60 && !U[e.type].isBuilding); if (n.length && power(fighters.filter((f) => D(f, b) < 260), n) < 1.2) { const c = centroid(n), safe = D(b, HOME) > 140 ? HOME : toward(c, HOME, D(c, HOME) + 120); ordMove(b, safe.x, safe.y, 60); job.delete(b.id); } } } }
+function builderSafety() { for (const b of builders) { const j = job.get(b.id); if (j && (j.kind === 'ferry' || j.kind === 'px')) continue; flee(b); } }
+/** Строителю грозит смерть? Бежать к ближайшей турели/войску/дому. true — бежит. */
+function flee(b) {
+  const dg = danger(b.x, b.y, 'ground', 30); if (dg <= 10) return false;
+  const n = S.thr.filter((e) => D(e, b) < rng(e.type, 'ground') + 60 && !U[e.type].isBuilding); if (!n.length) return false;
+  if (P.flee) {
+    let tl = 6; if (b.workTarget) { const t = A.get(b.workTarget); if (t && t.mine && t.built < 1) tl = (1 - t.built) * U[t.type].buildTime / Math.max(1, builders.filter((q) => q.workTarget === t.id).length); }
+    const others = builders.filter((q) => q !== b && D(q, b) < 200).length; if (dg <= P.fl1 && b.hp > (others ? 110 : 190)) return false; if (b.workTarget && dg * tl < b.hp - 50) return false;
+  }
+  if (power(fighters.filter((f) => D(f, b) < 260).concat(ready.filter((t) => isTG(t.type) && D(t, b) < 200)), n) >= 1.2) return false;
+  const c = centroid(n), tg = ready.filter((t) => isTG(t.type) && D(t, b) < 700).sort((p, q) => D(p, b) - D(q, b))[0], safe = tg ? toward(tg, c, -40) : D(b, HOME) > 140 ? HOME : toward(c, HOME, D(c, HOME) + 120); ordMove(b, safe.x, safe.y, 40); job.delete(b.id); return true;
+}
+function pathLen() { const f = dijkstra('land', foe.x, foe.y, new Float32Array(GW * GH), 0, 200); return fdist(f, { x: HOME.x, y: HOME.y + 80 }) + 200; }
 function init(api) {
   api.setInterval(6); A = api; U = api.units;
   const h = api.hq(); HOME = h ? { x: h.x, y: h.y } : { ...api.me.start };
   W = api.map.width; H = api.map.height; GW = Math.ceil(W / CELL); GH = Math.ceil(H / CELL);
-  const ep = api.enemyPlayers(); if (ep.length) { const e = ep.reduce((a, b) => (D(a.start, HOME) < D(b.start, HOME) ? a : b)); foe = { id: e.id, x: e.start.x, y: e.start.y }; LAND = api.reachable('land', HOME.x, HOME.y + 60, foe.x, foe.y + 60); }
+  const ep = api.enemyPlayers(); if (ep.length) { const e = ep.reduce((a, b) => (D(a.start, HOME) < D(b.start, HOME) ? a : b)); foe = { id: e.id, x: e.start.x, y: e.start.y }; LAND = api.reachable('land', HOME.x, HOME.y + 60, foe.x, foe.y + 60); S.len = LAND ? pathLen() : 1e5; S.drop = !!P.drop && (!LAND || S.len > P.dropL); S.px = !!P.px && (S.drop || S.len < P.pxL); }
 }
 function update(api) {
   sense(api);
