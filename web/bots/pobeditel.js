@@ -1,7 +1,7 @@
 // ПОБЕДИТЕЛЬ — бот для Steel Front (Bot API v1). Рабочая версия.
 const BOT_NAME = 'Победитель';
 const DEBUG = false;
-const P = { rb: 8, rsq: 3, rbL: 2300, uf: 1, c6: 0, g1: 0, g2: 1, g3: 1, g4: 0, g5: 0, g6: 1, g7: 1, mvB: 12, wvB: 0.3, objM: 0.02, airK: 1.2, cl: 1, mobR: 1300, rlF: 0.22, c5: 18, pxL: 4500, flee: 1, fl1: 16, bmE: 16, bmT: 200, facB: 10, nbB: 4, upF: 1, emB: 1.0, upK: 40, c0: 5, c1: 6, c2: 8, c3: 11, c4: 14, dropL: 99999, dR: 1000, gT: 3, drop: 1, dN: 4, iA1: 60, naa: 1, rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 0.4, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, hiB: 0.6, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
+const P = { sq: 1, sqV: 6000, sqM: 8000, sqN: 5, clF: 0.4, kf: 1, rb: 8, rsq: 3, rbL: 2300, uf: 1, c6: 0, g1: 0, g2: 1, g3: 1, g4: 0, g5: 0, g6: 1, g7: 1, mvB: 12, wvB: 0.3, objM: 0.02, airK: 1.2, cl: 1, mobR: 1300, rlF: 0.22, c5: 18, pxL: 4500, flee: 1, fl1: 16, bmE: 16, bmT: 200, facB: 10, nbB: 4, upF: 1, emB: 1.0, upK: 40, c0: 5, c1: 6, c2: 8, c3: 11, c4: 14, dropL: 4500, dR: 1000, gT: 3, drop: 1, dN: 4, iA1: 60, naa: 1, rate: 1.6, t0: 4, tI: 15, tv: 1.2, rsT: 320, enV: 1200, enI: 45, en: 2, facA: 4, eta: 16, pxE: 25, px: 2, pxT: 0, pxN: 5, px2: 1, facE: 5, hT: 2, wF: 12, wH: 11, wB: 26, wE: 8, wT: 16, amb: 1, asl: 0.8, coh: 0.7, mv: 900, sp: 44, airS: 0.5, sKeep: 0.55, ambV: 4500, lg: 0, hz: 16, t2: 95, art: 0.4, ig1: 5, iInc: 70, bmMin: 3, a2: 95, trG: 1, bi: 6, airMin: 1, airT: 150, airInc: 140, airMax: 10, airOpen: 0, dr: 90, atk: 0.55, wave: 4, open: 0, hi: 0.8, hiB: 0.6, lo: 0.15, ft: 100, fl: 8, em: 1.3, sat: 0.75, be: 3, bt: 60, b1: 4, b2: 6, b3: 8, b4: 10, f2: 60, f3: 95, nb: 8, share: 0.35, up: 60, upT: 90, resv: 14, e1: 500 };
 
 // ------------------------------------------------------------------ состояние матча
 let A = null, U = null;
@@ -281,7 +281,7 @@ function economy() { // true — есть неудовлетворённое ж�
   let wish = false;
   const nEx = (cnt.extractor || 0) + (cnt.extractor_t2 || 0) + (cnt.extractor_t3 || 0), free = S.pools.filter((p) => p.state === 'free' || p.state === 'unknown').length, nb = builders.length + (cnt.q_builder || 0);
   let wantB = !GB(P.g1) ? (T < P.bt ? P.be : INC < 45 ? P.b1 : INC < 75 ? P.b2 : INC < 120 ? P.b3 : P.b4) : (T < P.bt ? P.c0 : INC < 45 ? P.c1 : INC < 75 ? P.c2 : INC < 120 ? P.c3 : INC < 220 ? P.c4 : P.c5); wantB = Math.min(wantB, 3 + Math.ceil(free / 2) + (INC > 80 ? 2 : 0)); if (LAND) wantB += PX.ids.size;
-  const keep = CR > 3000 ? 7 : CR > 1500 ? 5 : CR > 800 ? 4 : INC > 60 ? 3 : 2; S.keep = keep; if (!LAND) wantB = T < 12 ? 3 : T < 45 ? 5 : P.bi;
+  const miss = Math.max(0, S.wF + S.wA - S.nF - S.nA), keep = P.kf && LAND && miss > 2 && CR > 1500 ? Math.min(11, 6 + miss) : CR > 3000 ? 7 : CR > 1500 ? 5 : CR > 800 ? 4 : INC > 60 ? 3 : 2; S.keep = keep; if (!LAND) wantB = T < 12 ? 3 : T < 45 ? 5 : P.bi;
   if (hq && hq.queue.length === 0) {
     if (nb < wantB || (T > 60 && S.homeB.length + (cnt.q_builder || 0) < keep && nb < 24)) { if (canStart(250, 0.5)) order(hq, 'builder', 'e'); else wish = true; }
     else if (!(cnt.recon_drone || 0) && T > P.dr && INC > 40 && T - (S.droneT || -99) > 40 && canStart(160)) { S.droneT = T; order(hq, 'recon_drone'); }
@@ -800,7 +800,8 @@ function simFight(As, Bs, ax = 0, ay = 0, maxT = 30, mobOnly = false) {
 const RAID = new Set(['scout_buggy']);
 const AIRU = new Set(['gunship', 'heavy_gunship', 'bomber', 'interceptor', 'submarine']);
 const isLong = (t) => rng(t, 'ground') >= 400;
-const MA = { state: 'gather', since: 0, obj: null, fld: null, fldT: -99, main: new Set(), evalT: -9, ok: 0, q: {}, wq: {}, home: null, homeT: -99, siege: false, wave: new Set(), last: -999 };
+const newMA = () => ({ state: 'gather', since: 0, obj: null, fld: null, fldT: -99, main: new Set(), evalT: -9, ok: 0, q: {}, wq: {}, home: null, homeT: -99, siege: false, wave: new Set(), last: -999 });
+const MAS = [newMA()]; let MA = MAS[0]; // MAS[0] — главные силы, остальные — самостоятельные ударные группы
 const valOf = (l) => { let s = 0; for (const u of l) s += U[u.type].cost * (u.hp / U[u.type].hp); return s; };
 function objective(F) { // что ломать следующим
   const c = centroid(F), slow = 36; let best = null, bs = -1e9; const tot = {};
@@ -808,7 +809,7 @@ function objective(F) { // что ломать следующим
   for (const k of known) {
     const d = U[k.type]; let w = d.cost; if (k.type.includes('factory')) w *= 1.5; else if (k.type === 'hq') w *= 1.1; else if (isEx(k.type)) w *= 1.2; if (d.armed && k.type !== 'hq') w *= 0.8;
     let kd = 0; const tr = D(k, c) / slow; let def = 0; for (const s of stat) if (D(s, k) < 330) def += U[s.type].cost; for (const r of mobs) if (D(r, k) < 650) def += U[r.type].cost * (P.objM / 0.012);
-    const s = (w + 150) / (tr + 25 + def * 0.012) * (MA.obj && MA.obj.id === k.id ? 1.25 : 1); if (s > bs) { bs = s; best = k; }
+    let s = (w + 150) / (tr + 25 + def * 0.012) * (MA.obj && MA.obj.id === k.id ? 1.25 : 1); for (const m of MAS) if (m !== MA && m.obj && m.state === 'attack' && D(m.obj, k) < 450) s *= 0.4; if (s > bs) { bs = s; best = k; }
   }
   if (best) return { id: best.id, type: best.type, x: best.x, y: best.y };
   if (!A.isExplored(foe.x, foe.y) || !S.foeSeen) { if (A.isVisible(foe.x, foe.y)) S.foeSeen = true; return { x: foe.x, y: foe.y }; }
@@ -860,7 +861,7 @@ function defend(F, mainAway) {
 const CL = new Map(); // юнит -> цель зачистки
 function cleanState() { // враг разбит — войска расходятся по целям мелкими группами
   if (T - (S.clT || -9) < 1) return S.clean; S.clT = T; let fv = 0; for (const r of mem.values()) if (U[r.type].armed && T - r.seen < 100 && !r.gone) fv += U[r.type].cost * r.hp / U[r.type].hp;
-  const mv = valOf(fighters); S.clean = S.clean ? mv > 2500 && fv < mv * 0.35 : mv > 4000 && fv < mv * 0.18 && T > 200 && (S.foeSeen || S.foeHQdead || known.length > 0); if (!S.clean) CL.clear(); return S.clean;
+  const mv = valOf(fighters); S.clean = S.clean ? mv > 2500 && fv < mv * 0.35 && (S.foeHQdead || S.foeV < mv * P.clF * 1.5) : mv > 4000 && fv < mv * 0.18 && (S.foeHQdead || S.foeV < mv * P.clF) && T > 200 && (S.foeSeen || S.foeHQdead || known.length > 0); if (!S.clean) CL.clear(); return S.clean;
 }
 function cleanup(F) { // возвращает тех, кто остался в общем строю
   const stat = known.filter(isStat), K = known.filter((k) => !stat.some((z) => z.id !== k.id && D(z, k) < rng(z.type, 'ground') + 70) && !(rng(k.type, 'ground') > 0 && k.built >= 1 && k.type !== 'hq'));
@@ -878,11 +879,26 @@ function cleanup(F) { // возвращает тех, кто остался в �
 const mob5 = () => [...mem.values()].filter((r) => T - r.seen < 60 && !r.gone && U[r.type].armed && rng(r.type, 'ground') > 0);
 function army() {
   let F = fighters.filter((u) => !RAID.has(u.type) && !AIRU.has(u.type)); if (!F.length || !foe) return; if (P.cl && cleanState()) { F = cleanup(F); if (!F.length) return; }
+  const own = new Set(); for (let i = MAS.length - 1; i > 0; i--) { const m = MAS[i]; m.L = F.filter((u) => m.main.has(u.id)); if (!m.L.length || m.state !== 'attack') MAS.splice(i, 1); else for (const u of m.L) own.add(u.id); }
+  MA = MAS[0]; armyStep(own.size ? F.filter((u) => !own.has(u.id)) : F, own);
+  for (let i = 1; i < MAS.length; i++) if (MAS[i].L) { MA = MAS[i]; armyStep(MA.L, null); }
+  MA = MAS[0];
+}
+/** Проверка: осилит ли группа Q свою цель. */
+function canTake(Q, obj, mobAll, stat) {
+  const qc = centroid(Q), arty = Q.filter((u) => isLong(u.type)).length, ns = stat.filter((s) => D(s, obj) < 420 && s.type !== 'hq'), dir = toward(obj, qc, 430);
+  const B = (S.len > 3000 && P.mobR ? mobAll.filter((r, i) => { const d = D(r, obj); return d < P.mobR * 0.65 || (d < P.mobR && i % 2 === 0); }) : mobAll).concat(arty >= 4 ? ns.filter((_, i) => i % 2 === 0) : ns);
+  const r = simFight(Q, B.map((e) => ({ type: e.type, hp: U[e.type].isBuilding ? e.hp : U[e.type].hp, x: obj.x + clamp(e.x - obj.x, -220, 220), y: obj.y + clamp(e.y - obj.y, -220, 220) })), dir.x - qc.x, dir.y - qc.y);
+  r.ok = (r.lb === 0 || r.b1 < r.b0 * 0.12) && (r.b0 < 1 || r.a1 > r.a0 * P.atk); return r;
+}
+/** Ход одной армии. Для ударных групп own === null: они не обороняют базу и не собирают подкрепления. */
+function armyStep(F, own) {
+  if (!F.length) return;
   const ids = new Set(F.map((u) => u.id)); for (const s of [MA.main, MA.wave]) for (const id of s) if (!ids.has(id)) s.delete(id);
   const rp = rallyPoint(); if (A.isVisible(foe.x, foe.y)) S.foeLook = T;
   const stat = known.filter(isStat);
   const mobAll = [...mem.values()].filter((r) => U[r.type].armed && rng(r.type, 'ground') > 0), mob = mobAll.filter((r) => T - r.seen < 75 && !r.gone);
-  const used = defend(F, MA.state === 'attack' ? MA.main : new Set());
+  const used = own ? defend(F, MA.state === 'attack' ? MA.main : new Set()) : new Set();
   const nearOf = (G, c, R) => mob.filter((r) => T - r.seen < 6 && r.layer !== 'air' && (D(r, c) < R || G.some((u) => D(u, r) < rng(r.type, 'ground') + 110)));
   if (MA.state === 'gather') {
     const G = F.filter((u) => !used.has(u.id)); if (!G.length) return;
@@ -895,12 +911,10 @@ function army() {
     if (T - MA.evalT > 1) {
       MA.evalT = T; const Q = G.filter((u) => D(u, rp) < 520), v = valOf(Q);
       if (v >= (!GB(P.g4) ? P.mv : Math.max(P.mv, Math.min(14000, (T - 60) * P.mvB)))) {
-        const obj = objective(Q), qc = centroid(Q), arty = Q.filter((u) => isLong(u.type)).length, ns = stat.filter((s) => D(s, obj) < 420 && s.type !== 'hq'), dir = toward(obj, qc, 430);
-        const B = (S.len > 3000 && P.mobR ? mobAll.filter((r, i) => { const d = D(r, obj); return d < P.mobR * 0.65 || (d < P.mobR && i % 2 === 0); }) : mobAll).concat(arty >= 4 ? ns.filter((_, i) => i % 2 === 0) : ns);
-        const r = simFight(Q, B.map((e) => ({ type: e.type, hp: U[e.type].isBuilding ? e.hp : U[e.type].hp, x: obj.x + clamp(e.x - obj.x, -220, 220), y: obj.y + clamp(e.y - obj.y, -220, 220) })), dir.x - qc.x, dir.y - qc.y);
+        const obj = objective(Q), r = canTake(Q, obj, mobAll, stat);
         S.dec = [Math.round(v), Math.round(r.b0), +(r.a1 / r.a0).toFixed(2), r.lb];
         const intel = T - (S.foeLook || -999) < 60 || v > (T - 60) * 22 || (S.len > 3000 && P.mobR && v > Math.min(6000, (T - 60) * 12) && D(obj, foe) > 900);
-        if (intel && (r.lb === 0 || r.b1 < r.b0 * 0.12) && (r.b0 < 1 || r.a1 > r.a0 * P.atk) || ME.unitCount > ME.unitCap * 0.85) { MA.state = 'attack'; MA.since = T; MA.obj = obj; MA.main = new Set(Q.map((u) => u.id)); MA.fldT = -99; MA.st = { bad: 0 }; MA.q = {}; MA.wq = {}; }
+        if (intel && r.ok || ME.unitCount > ME.unitCap * 0.85) { MA.state = 'attack'; MA.since = T; MA.obj = obj; MA.main = new Set(Q.map((u) => u.id)); MA.fldT = -99; MA.st = { bad: 0 }; MA.q = {}; MA.wq = {}; }
       }
     }
     formUp(G, rp);
@@ -910,8 +924,13 @@ function army() {
   const mainU = F.filter((u) => MA.main.has(u.id) && !used.has(u.id)), waveU = F.filter((u) => MA.wave.has(u.id) && !used.has(u.id)), res = F.filter((u) => !MA.main.has(u.id) && !MA.wave.has(u.id) && !used.has(u.id));
   if (!mainU.length) { if (!F.some((u) => MA.main.has(u.id))) { MA.state = 'gather'; MA.since = T; MA.wave.clear(); } return; }
   const mc = MA.mc = centroid(mainU);
+  if (res.length && P.sq && own && MAS.length < P.sqN && valOf(mainU) + valOf(waveU) > P.sqM && D(mc, rp) >= 600 && T - (S.sqT || -9) > 2) {
+    S.sqT = T; const G = res.filter((u) => D(u, rp) < 420);
+    if (valOf(G) >= P.sqV) { const m = newMA(), keep = MA; MA = m; const o = objective(G); MA = keep; if (canTake(G, o, mobAll, stat).ok || ME.unitCount > ME.unitCap * 0.85) { Object.assign(m, { state: 'attack', since: T, obj: o, objT: T, st: { bad: 0 }, main: new Set(G.map((u) => u.id)) }); m.L = null; MAS.push(m); } }
+  }
   if (res.length) {
-    if (D(mc, rp) < 600) for (const u of res) MA.wave.add(u.id);
+    if (P.sq && own && D(mc, rp) >= 600 && valOf(mainU) + valOf(waveU) > P.sqM) { for (const u of res) if (!MAS.some((m) => m !== MA && m.main.has(u.id))) ordMove(u, rp.x, rp.y, 110, true); }
+    else if (D(mc, rp) < 600) for (const u of res) MA.wave.add(u.id);
     else { const G = res.filter((u) => D(u, rp) < 260); if (G.length >= P.wave && (!waveU.length || waveU.every((u) => D(u, rp) > 500)) && valOf(G) > (!GB(P.g5) ? Math.min(2500, valOf(mainU) * 0.2) : clamp(valOf(mainU) * P.wvB, 2000, 7000))) for (const u of G) MA.wave.add(u.id); for (const u of res) if (!MA.wave.has(u.id)) ordMove(u, rp.x, rp.y, 110, true); }
   }
   if (!MA.obj || (MA.obj.id && !known.some((k) => k.id === MA.obj.id)) || (!MA.obj.id && (known.length || A.isVisible(MA.obj.x, MA.obj.y))) || T - (MA.objT || 0) > 8) { const o = objective(mainU); MA.objT = T; if (!MA.obj || o.id !== MA.obj.id || D(o, MA.obj) > 40) { MA.obj = o; MA.fldT = -99; } }
